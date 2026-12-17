@@ -29,5 +29,11 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
 * MovieDemo: console launcher for the original AppStartup and AppMovies.
   It runs the standard startup files and drives the server until interrupted
   or the configured run time elapses.
+* HostSqlDbJdbc: optional MySQL/MariaDB adapter registered as `JDBC`.
+  It uses driver-managed transactions and prepared BLOB bindings. Forward
+  cursors read sequentially. Static and dynamic requests both use
+  scroll-insensitive result sets, which support indexed reads and row counts.
+  Result sets release their statement on `Clear`, and shutdown rolls back
+  uncommitted SQL work before closing the connection.
 
 See [the JVM build and run instructions](../Tests/JVM/README.md).

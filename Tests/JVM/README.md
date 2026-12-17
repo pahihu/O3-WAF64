@@ -51,6 +51,40 @@ To choose a single port, for example, put the following in `Config.txt`.
     AppStartup.httpPort 8080
     AppStartup.httpPortMax 8080
 
+## Use a SQL database
+
+Create a dedicated MySQL or MariaDB database with the `utf8mb4` character
+set. Give the app account permission to read and write its tables and to
+create tables, add columns, and create indexes. Use InnoDB as the default
+storage engine.
+The original SQL object store creates the schema and the Admin account
+on first startup. The SQL demo starts with an empty movie and genre
+collection. Add genres through the movie application's Genres page
+before adding movies.
+
+Add a JDBC driver JAR to the JVM classpath and add the URL to the demo's
+`Config.txt`, for example.
+
+    AppStartup.jdbcUrl 'jdbc:mariadb://127.0.0.1:3306/waf'
+
+Use MariaDB Connector/J 3.5.x for Java 8 or 11, or a driver release
+compatible with your JVM. A `jdbc:mysql:` URL requires a driver handling
+that scheme. Set `O3_WAF_DB_USER` and `O3_WAF_DB_PASSWORD` in the
+environment. Set `O3_WAF_ADMIN_PASSWORD` to the application's initial
+Admin password. Keep setting it for SQL startup. An existing Admin
+account retains its password.
+
+    java -Djava.awt.headless=true -cp "../jvm/classes:$JROOT/libs:/path/to/jdbc-driver.jar" CP.O3bbMovieDemo.O3bbMovieDemo
+
+Run the optional SQL regression against an **empty disposable database**.
+The adapter witness creates and drops its own test table. The HTTP test
+creates the demo schema and leaves the test data in that database.
+Use a fresh database for each run. Keep the JDBC credentials and admin
+password in the same environment variables as for the demo.
+
+    export O3_WAF_TEST_JDBC_URL='jdbc:mariadb://127.0.0.1:3306/waf_test'
+    python3 build-jvm.py --stage shared --output Builds/jvm-jdbc --jdbc-driver /path/to/jdbc-driver.jar
+
 ## Regression tests
 
 - FoundationSmoke: Base64 and Unicode.
@@ -79,6 +113,10 @@ To choose a single port, for example, put the following in `Config.txt`.
   assets and objects, missing and incorrect credentials, login with the
   demo credentials, and movie creation, search, update and confirmed deletion.
   Fresh JVM processes verify that creation, updates and deletions persist.
+- JdbcSmoke: SQL metadata and generated IDs, Unicode text, SQL NULL and
+  empty BLOBs, sequential and indexed reads, commit and rollback.
+  With the JDBC test options, the HTTP suite also exercises schema
+  creation, authentication and CRUD against the SQL object store.
 
 Each HTTP test picks an available loopback port. GPCP has no module CLOSE
 section. The launcher explicitly closes the listener, log and object store.

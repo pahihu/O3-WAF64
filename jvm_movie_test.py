@@ -1,5 +1,6 @@
 """Exercise the original movie application against disposable on-disk data."""
 from contextlib import contextmanager
+import base64
 import http.client
 from pathlib import Path
 import re
@@ -35,10 +36,11 @@ def movie_server(cmd, work, env):
             raise
 
 
-def run_movie(cmd, app, env):
+def run_movie(cmd, app, env, jdbc_url=None):
     with tempfile.TemporaryDirectory(prefix="o3-jvm-movie-") as directory:
         work = Path(directory)
-        shutil.copytree(app, work / "App")
+        shutil.copytree(app, work / "App",
+                        ignore=shutil.ignore_patterns("Objects") if jdbc_url else None)
         with socket.socket() as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
@@ -48,11 +50,15 @@ def run_movie(cmd, app, env):
             "# startup regression\nO3baseLog.log.level 3\n"
             "'AppStartup.httpAddr' \"127.0.0.1\"\n"
             "O3stdLog.LogfileStart()\n", encoding="ascii")
-        (work / "Config.txt").write_text(
-            f"O3stdLog.LogfileStop\nAppStartup.httpPort {port}\n"
-            f"AppStartup.httpPortMax {port}", encoding="ascii")
+        config = (f"O3stdLog.LogfileStop\nAppStartup.httpPort {port}\n"
+                  f"AppStartup.httpPortMax {port}")
+        if jdbc_url:
+            config += f"\nAppStartup.jdbcUrl '{jdbc_url}'"
+        (work / "Config.txt").write_text(config, encoding="ascii")
+        password = env["O3_WAF_ADMIN_PASSWORD"] if jdbc_url else "Admin"
+        admin = "Basic " + base64.b64encode(("Admin:" + password).encode()).decode("ascii")
 
-        def request(path, data=None, *, auth="Basic QWRtaW46QWRtaW4=", status=200):
+        def request(path, data=None, *, auth=admin, status=200):
             headers = {"Connection": "close", "Accept-Language": "en"}
             if auth is not None:
                 headers["Authorization"] = auth
@@ -76,7 +82,7 @@ def run_movie(cmd, app, env):
             assert match, page
             return match[1].decode("ascii")
 
-        def edit(pk, title, *, genre="1"):
+        def edit(pk, title, genre):
             path = f"/movie/m/e/{pk}"
             token = session(request(path))
             return request(path + "/q", {"session": token, "c-e-title": title,
@@ -98,21 +104,39 @@ def run_movie(cmd, app, env):
                                  ("/movie", b"Movie - Search"), ("/movie/g", b"Genre"),
                                  ("/sys", b"Sys-Admin"), ("/user", b"User")):
                 assert marker in request(path), path
-            assert b"Findet Nemo" in request("/movie/m/e/2")
-            assert b'class="status ok">Saved' in edit(0, title)
+            genres = ("1", "3")
+            if jdbc_url:
+                # The SQL store starts empty. Create reference objects
+                # through the original forms, then discover their keys.
+                names = ("JDBC drama", "JDBC comedy")
+                for name in names:
+                    token = session(request("/movie/g/e/0"))
+                    result = request("/movie/g/e/0/q", {"session": token,
+                                     "c-e-name": name, "c-save": "Save"})
+                    assert b'class="status ok">Saved' in result, result
+                listing = request("/movie/g")
+                keys = [re.search(rb'/movie/g/e/([0-9]+)\?session=[0-9]+">' +
+                                  name.encode() + rb"</a>", listing) for name in names]
+                assert all(keys), listing
+                genres = tuple(match[1].decode("ascii") for match in keys)
+                assert b">Director's cut</a>" not in search("Director's cut")
+            else:
+                assert b"Findet Nemo" in request("/movie/m/e/2")
+            assert b'class="status ok">Saved' in edit(0, title, genres[0])
             found = re.search(rb'/movie/movie/e/([0-9]+)\?session=[0-9]+">' +
                               title.encode() + rb"</a>", search(title))
             assert found, "new movie missing from search results"
             pk = int(found[1])
-            assert pk > 5
+            assert pk > (0 if jdbc_url else 5)
             assert b'value="JVM movie test"' in request(f"/movie/m/e/{pk}")
 
         with movie_server(cmd, work, env):
             assert b'value="JVM movie test"' in request(f"/movie/m/e/{pk}")
-            assert b'class="status ok">Saved' in edit(pk, revised, genre="3")
+            assert b'class="status ok">Saved' in edit(pk, revised, genres[1])
             page = request(f"/movie/m/e/{pk}")
             assert b'value="JVM movie revised"' in page
-            assert re.search(rb'name="c-e-genre"[^>]+checked="checked"[^>]+value="3"', page)
+            assert re.search(rb'name="c-e-genre"[^>]+checked="checked"[^>]+value="' +
+                             genres[1].encode("ascii") + rb'"', page)
             assert b">JVM movie test</a>" not in search(title)
 
         with movie_server(cmd, work, env):
@@ -121,7 +145,7 @@ def run_movie(cmd, app, env):
             assert b'value="JVM movie revised"' in page
             assert b">JVM movie revised</a>" in search(revised)
             delete = {"session": session(page), "c-e-title": revised, "c-e-year": "2026",
-                      "c-e-genre": "3", "c-delete": "Delete"}
+                      "c-e-genre": genres[1], "c-delete": "Delete"}
             confirmation = request(path + "/q", delete)
             assert b'name="c-forceDel" value="1"' in confirmation
             assert b">JVM movie revised</a>" in search(revised)
@@ -131,10 +155,15 @@ def run_movie(cmd, app, env):
 
         with movie_server(cmd, work, env):
             assert b">JVM movie revised</a>" not in search(revised)
-            assert b"Findet Nemo" in request("/movie/m/e/2")
+            if not jdbc_url:
+                assert b"Findet Nemo" in request("/movie/m/e/2")
             request("/login", auth=None, status=401)
         objects = work / "App/Objects"
-        assert not list(objects.glob("*.input"))
-        assert revised.encode() not in (objects / "AppMovies.Movie.txt").read_bytes()
+        if jdbc_url:
+            assert not objects.exists()
+        else:
+            assert not list(objects.glob("*.input"))
+            assert revised.encode() not in (objects / "AppMovies.Movie.txt").read_bytes()
         assert any(b"/movie/m/e/" in log.read_bytes() for log in work.glob("WebServerLog_*.txt"))
-        print("O3 JVM original movie HTTP, authentication, CRUD and restart persistence OK")
+        backend = "JDBC" if jdbc_url else "files"
+        print(f"O3 JVM original movie HTTP, authentication, CRUD and restart persistence OK ({backend})")

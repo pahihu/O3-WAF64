@@ -247,7 +247,7 @@ def prepare_compiler(gpcp, output, env):
     return jar
 
 
-def compile_stage(modules, output, gpcp, stage):
+def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
     if not (gpcp / "jars" / "gpcp.jar").is_file():
         raise ValueError("gpcp-JVM checkout missing jars/gpcp.jar: " + str(gpcp))
     work = output / "classes"
@@ -269,9 +269,11 @@ def compile_stage(modules, output, gpcp, stage):
         tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke", "HostNetSmoke", "HostFilesSmoke"))
     if stage == "shared":
         tests.extend(("ServerSmoke", "ReflectSmoke", "AppReflectionSmoke"))
+        if jdbc_driver:
+            tests.append("JdbcSmoke")
     for test_name in tests:
         test = ROOT / "Tests" / "JVM" / (test_name + ".cp")
-        source = test.read_text(encoding="ascii")
+        source = test.read_text(encoding="utf-8")
         name, deps = header(source)
         modules[name] = (test, source, deps)
     roots = tests + (["O3bbMovieDemo"] if stage == "shared" else [])
@@ -279,7 +281,7 @@ def compile_stage(modules, output, gpcp, stage):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
     compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM", "java_lang", "java_util", "java_io", "java_net",
-        "java_lang_reflect", "java_nio", "java_nio_channels", "java_nio_channels_spi", "java_security", "ProgArgs"))
+        "java_lang_reflect", "java_sql", "java_nio", "java_nio_channels", "java_nio_channels_spi", "java_security", "ProgArgs"))
     (output / "compile-order.txt").write_text(
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
@@ -299,8 +301,10 @@ def compile_stage(modules, output, gpcp, stage):
         from jvm_meta import generate
         generate(work, gpcp, env, compile_order)
     classpath = os.pathsep.join(map(str, (work, gpcp / "libs")))
+    jdbc_classpath = classpath + os.pathsep + str(jdbc_driver) if jdbc_driver else classpath
     for name in tests:
-        cmd = ["java", "-Djava.awt.headless=true", "-Duser.timezone=Asia/Kolkata", "-cp", classpath,
+        test_classpath = jdbc_classpath if name == "JdbcSmoke" else classpath
+        cmd = ["java", "-Djava.awt.headless=true", "-Duser.timezone=Asia/Kolkata", "-cp", test_classpath,
                "CP." + name + "." + name]
         if name == "ServerSmoke":
             from jvm_http_test import run_http
@@ -321,13 +325,17 @@ def compile_stage(modules, output, gpcp, stage):
                   "HostNetSmoke": "O3 JVM nonblocking sockets OK",
                   "HostFilesSmoke": "O3 JVM random access files OK",
                   "ReflectSmoke": "O3 JVM reflection OK",
-                  "AppReflectionSmoke": "O3 JVM original application reflection OK"}[name]
+                  "AppReflectionSmoke": "O3 JVM original application reflection OK",
+                  "JdbcSmoke": "O3 JVM JDBC metadata, Unicode, BLOBs, cursors and transactions OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
     if stage == "shared":
         from jvm_movie_test import run_movie
         run_movie(["java", "-Djava.awt.headless=true", "-cp", classpath,
                    "CP.O3bbMovieDemo.O3bbMovieDemo"], ROOT / "App", env)
+        if jdbc_driver:
+            run_movie(["java", "-Djava.awt.headless=true", "-cp", jdbc_classpath,
+                       "CP.O3bbMovieDemo.O3bbMovieDemo"], ROOT / "App", env, env["O3_WAF_TEST_JDBC_URL"])
 
 
 def main():
@@ -337,7 +345,15 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "Builds" / "jvm")
     parser.add_argument("--stage", choices=("extract", "smoke", "base", "shared"),
                         default="smoke")
+    parser.add_argument("--jdbc-driver", type=Path,
+                        help="run JDBC tests using this driver JAR and an empty disposable database")
     args = parser.parse_args()
+    if args.jdbc_driver:
+        args.jdbc_driver = args.jdbc_driver.resolve()
+        if args.stage != "shared" or not args.jdbc_driver.is_file():
+            parser.error("--jdbc-driver requires an existing driver JAR and --stage shared")
+        if not all(os.environ.get(name) for name in ("O3_WAF_TEST_JDBC_URL", "O3_WAF_ADMIN_PASSWORD")):
+            parser.error("set O3_WAF_TEST_JDBC_URL and O3_WAF_ADMIN_PASSWORD for the JDBC tests")
     output = args.output.resolve()
     # Never overwrite an earlier build or accidentally reuse stale class/sym files.
     output.mkdir(parents=True, exist_ok=False)
@@ -345,7 +361,7 @@ def main():
     stage_sources(modules, output)
     print("Extracted", len(modules), "modules", flush=True)
     if args.stage != "extract":
-        compile_stage(modules, output, args.gpcp.resolve(), args.stage)
+        compile_stage(modules, output, args.gpcp.resolve(), args.stage, args.jdbc_driver)
 
 
 if __name__ == "__main__":

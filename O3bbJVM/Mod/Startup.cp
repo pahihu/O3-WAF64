@@ -21,7 +21,7 @@ MODULE O3bbStartup;
 (* Explicit headless host initialization and standard configuration. *)
 IMPORT HFiles := O3hostFiles, HNet := O3hostNet, HUtil := O3hostUtil,
   Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect,
-  O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer,
+  O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer, O3bbHostSqlDbJdbc,
   O3stdFiles, O3baseTypes, O3bbMeta, Meta, JL := java_lang;
 CONST copyright* = O3bbHostUtil.copyright; license* = O3bbHostUtil.license;
 VAR initialized-: BOOLEAN;
@@ -34,6 +34,7 @@ BEGIN
     (* Keep O3baseFiles.memFactory for anonymous framework blobs while
        JVM finalization of temporary disk files is not implemented. *)
     HNet.Set(O3bbHostNet.New());
+    O3bbHostSqlDbJdbc.Install;
     HUtil.ClockSet(O3bbHostUtil.ClockNew());
     HUtil.OutSet(O3bbHostUtil.LogNew()); HUtil.ErrSet(O3bbHostUtil.ErrNew());
     Log.log.level := Log.warn;

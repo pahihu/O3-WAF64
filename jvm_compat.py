@@ -43,9 +43,14 @@ END PutInt;
         start = source.index("\tBConfig :=")
         end = source.index("\tAppMovies;", start)
         source = source[:start] + ("\tO3bbStartup, O3hostUtil, JL := java_lang,\n"
-                                   "\tO3baseDates, O3baseTypes, O3baseWebElements, O3baseWebElements2,\n") + source[end:]
-        source = checked(source, "openBrowser* : BOOLEAN;", "openBrowser* : BOOLEAN; (* retained for configuration compatibility *)\n\tpm: SObjects.PmDir;", module)
-        source = checked(source, "VAR om : Objects.ObjectManager; pm : Objects.PersistenceManager;", "VAR om : Objects.ObjectManager; cls: JL.Class;", module)
+                                   "\tO3baseDates, O3baseTypes, O3baseWebElements, O3baseWebElements2,\n"
+                                   "\tDB := O3hostSqlDb, SqlObjects := O3stdSqlObj, Meta,\n") + source[end:]
+        source = checked(source, "openBrowser* : BOOLEAN;",
+                         "openBrowser* : BOOLEAN; (* retained for configuration compatibility *)\n"
+                         "\tjdbcUrl*: ARRAY 1024 OF CHAR;\n\tpm: SObjects.PmDir; db: DB.Connection;", module)
+        source = checked(source, "VAR om : Objects.ObjectManager; pm : Objects.PersistenceManager;",
+                         "VAR om : Objects.ObjectManager; cls: JL.Class;\n"
+                         "\t\tfactory: DB.Factory; password: JL.String; admin: ARRAY 128 OF CHAR;", module)
         source = checked(source, "\t\t(* Object-Manager *)", """\t\tIF BWs.action # NIL THEN RETURN END;
         O3bbStartup.InitHosts;
         (* Resolve original registrations before deserializing App/Objects. *)
@@ -54,6 +59,27 @@ END PutInt;
         BWs.ActionStart(httpAddr,httpPort,httpPortMax);
         ASSERT(BWs.action # NIL,101);
 \t\t(* Object-Manager *)""", module)
+        source = checked(source, '\t\tpm := SObjects.PmDirNew("App/Objects"); ASSERT(pm # NIL,100);\n'
+                         '\t\tom := Objects.OmNew(pm);', """\t\tadmin := "Admin";
+        IF jdbcUrl = "" THEN
+            pm := SObjects.PmDirNew("App/Objects"); ASSERT(pm # NIL,100);
+            om := Objects.OmNew(pm)
+        ELSE
+            password := JL.System.getenv(MKSTR("O3_WAF_ADMIN_PASSWORD"));
+            IF (password = NIL) OR (password.length() = 0) OR (password.length() >= LEN(admin)) THEN
+                THROW(JL.IllegalStateException.Init(MKSTR("SQL startup requires O3_WAF_ADMIN_PASSWORD")))
+            END;
+            Meta.Copy(password,admin);
+            factory := DB.Get("JDBC"); db := factory.New(jdbcUrl);
+            IF db = NIL THEN
+                THROW(JL.IllegalStateException.Init(MKSTR("Cannot connect to the JDBC database")))
+            END;
+            cls := JL.Class.forName(MKSTR("CP.O3baseObjects3.O3baseObjects3"));
+            om := Objects.OmNew(SqlObjects.PmNew(SqlObjects.SmNew(db)))
+        END;""", module)
+        source = checked(source, 'SWuser.AdminCreate(om,BWs.action.s.Servlets(),"Admin");',
+                         'SWuser.AdminCreate(om,BWs.action.s.Servlets(),admin);\n'
+                         '\t\t\tIF db # NIL THEN om.pm.Flush END;', module)
         source = checked(source, "\t\tBWs.ActionStart(httpAddr,httpPort,httpPortMax);\t\t(* start WebServer *)\n", "", module)
         source = checked(source, "\t\t\t(* Invoke the Web-Browser *)\n\t\t\tIF openBrowser THEN BWs.InvokeWebBrowser END;", "", module)
         source = checked(source, "END Start;\n", """END Start;
@@ -61,7 +87,8 @@ END PutInt;
 PROCEDURE Stop*;
 BEGIN
   O3bbStartup.Shutdown;
-  IF pm # NIL THEN pm.Close; pm := NIL END
+  IF pm # NIL THEN pm.Close; pm := NIL END;
+  IF db # NIL THEN db.Close; db := NIL END
 END Stop;
 
 PROCEDURE Run*(seconds: INTEGER);
@@ -190,6 +217,26 @@ END Run;
         ):
             source = checked(source, old, new, module)
     if module == "O3stdSqlObj":
+        # Two long movie fields can exceed MySQL's maximum row width on
+        # utf8mb4 if both are emitted as VARCHAR(8000).
+        source = checked(source, 'o : Objects2.String DO colspec := "varchar(8000)"',
+                         'o : Objects2.String DO\n'
+                         '\t\t\tIF dbms = HSqlDb.dbMySql THEN colspec := "text"\n'
+                         '\t\t\tELSE colspec := "varchar(8000)" END', module)
+        source = checked(source, 'o : Objects2.Stamp DO colspec := "datetime"',
+                         'o : Objects2.Stamp DO\n'
+                         '\t\t\tIF dbms = HSqlDb.dbMySql THEN colspec := "datetime(3)"\n'
+                         '\t\t\tELSE colspec := "datetime" END', module)
+        source = checked(source, "sql := ''; fi := filter;", "sql := ''; fi := filter;\n"
+                         "\t\tbackslashEscape := pm.sm.con.Dbms() = HSqlDb.dbMySql;", module)
+        source = checked(source, 'Sql(m.arr[m.FieldIndex(fi.field)].column,"like \'%" + fi.pattern + "%\'");',
+                         's := "%" + fi.pattern$ + "%"; SSqlDb.ValToSql(HSqlDb.typString,s,backslashEscape);\n'
+                         '\t\t\t\tSql(m.arr[m.FieldIndex(fi.field)].column,"like " + s$);', module)
+        source = checked(source, "fi.obj.StrGet(s); SSqlDb.ValToSql(m.arr[i].typ,s,FALSE);",
+                         "fi.obj.StrGet(s); SSqlDb.ValToSql(m.arr[i].typ,s,backslashEscape);", module)
+        source = checked(source, "s := fi.val$; SSqlDb.ValToSql(m.arr[i].typ,s,FALSE);",
+                         "s := fi.val$; SSqlDb.ValToSql(m.arr[i].typ,s,backslashEscape);", module)
+        source = checked(source, "op, num, num2 : ARRAY 32 OF CHAR;", "op, num, num2 : ARRAY 32 OF CHAR; backslashEscape: BOOLEAN;", module)
         old = " + 27X"
         if source.count(old) != 4:
             raise ValueError(module + ": compatibility source changed: " + str(source.count(old)))

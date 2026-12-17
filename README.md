@@ -42,6 +42,8 @@ Build and run the original movie application using the commands in
 [Tests/JVM/README.md](Tests/JVM/README.md). The shared build tests the
 original configuration and startup, authentication, and movie CRUD over
 loopback HTTP. It restarts the JVM to check the on-disk object store.
+The [optional JDBC configuration](Tests/JVM/README.md#use-a-sql-database)
+uses the original SQL object store with a MySQL or MariaDB database.
 
 ## Installation
 
