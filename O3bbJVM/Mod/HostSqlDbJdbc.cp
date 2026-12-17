@@ -197,26 +197,38 @@ BEGIN c.db.rollback() END Rollback;
 PROCEDURE (c: Connection) Dbms(): INTEGER;
 BEGIN RETURN c.dialect END Dbms;
 
-PROCEDURE Bind(stmt: J.PreparedStatement; pos: INTEGER; blob: D.Blob);
+PROCEDURE Bind(r: Result; pos: INTEGER; blob: D.Blob);
   VAR n, count: INTEGER; bytes: POINTER TO ARRAY OF BYTE; rd: F.Reader;
 BEGIN
-  IF blob.file = NIL THEN stmt.setNull(pos,J.Types.BLOB); RETURN END;
+  IF blob.file = NIL THEN
+    IF r.con.dialect = D.dbPostgres THEN r.stmt.setNull(pos,J.Types.BINARY)
+    ELSE r.stmt.setNull(pos,J.Types.BLOB)
+    END;
+    RETURN
+  END;
   n := blob.file.Len();
   IF n = 0 THEN bytes := MKSTR("").getBytes()
   ELSE
     NEW(bytes,n); rd := blob.file.RdNew(); rd.Block(bytes,0,n,count);
     ASSERT(count = n,100)
   END;
-  stmt.setBytes(pos,bytes)
+  r.stmt.setBytes(pos,bytes)
 END Bind;
 
 PROCEDURE GeneratedKey(rs: J.ResultSet): LONGINT;
-  VAR obj: JL.Object; key: LONGINT;
+  VAR obj: JL.Object; meta: J.ResultSetMetaData; i,n: INTEGER; key: LONGINT;
 BEGIN
   key := 0;
   IF rs.next() THEN
-    obj := rs.getObject(1);
-    IF obj IS JL.Number THEN key := obj(JL.Number).longValue() END
+    (* pgJDBC may return every column of the inserted row. The identity
+       column need not be the first column in the table. *)
+    meta := rs.getMetaData(); n := meta.getColumnCount(); i := 1;
+    WHILE (i <= n) & ~meta.isAutoIncrement(i) DO INC(i) END;
+    IF n = 1 THEN i := 1 END;
+    IF i <= n THEN
+      obj := rs.getObject(i);
+      IF obj IS JL.Number THEN key := obj(JL.Number).longValue() END
+    END
   END;
   rs.close(); RETURN key
 RESCUE (x)
@@ -231,9 +243,9 @@ BEGIN
   IF statement = "" THEN RETURN NIL END;
   r.cursorType := cursorType; r.row := -1;
   sql := MKSTR(statement$); trimmed := sql.trim();
-  (* H2 supplies the key on the INSERT statement itself. SELECTs still use
+  (* H2 and pgJDBC supply keys on the INSERT statement. SELECTs still use
      the caller's cursor type, including scrollable WAF search results. *)
-  generatedKey := (r.con.dialect = D.dbH2) &
+  generatedKey := (r.con.dialect IN {D.dbH2,D.dbPostgres}) &
                   trimmed.regionMatches(TRUE,0,MKSTR("insert"),0,6);
   IF generatedKey THEN
     r.stmt := r.con.db.prepareStatement(sql,J.Statement.RETURN_GENERATED_KEYS)
@@ -244,7 +256,7 @@ BEGIN
     r.stmt := r.con.db.prepareStatement(sql,cursor,J.ResultSet.CONCUR_READ_ONLY)
   END;
   pos := 1;
-  WHILE blob # NIL DO Bind(r.stmt,pos,blob); INC(pos); blob := blob.Next() END;
+  WHILE blob # NIL DO Bind(r,pos,blob); INC(pos); blob := blob.Next() END;
   r.end := ~r.stmt.execute();
   IF ~r.end THEN
     r.data := r.stmt.getResultSet(); meta := r.data.getMetaData();
@@ -283,7 +295,7 @@ END LastKey;
 
 PROCEDURE (c: Connection) LastAutoVal(): LONGINT;
 BEGIN
-  IF c.dialect = D.dbH2 THEN RETURN c.lastKey END;
+  IF c.dialect IN {D.dbH2,D.dbPostgres} THEN RETURN c.lastKey END;
   RETURN LastKey(c.db.createStatement())
 END LastAutoVal;
 
@@ -326,7 +338,7 @@ PROCEDURE (c: Connection) TableColumns(IN tableName: ARRAY OF CHAR): D.Columns;
 BEGIN
   catalog := c.db.getCatalog(); name := MKSTR(tableName$); meta := c.db.getMetaData();
   schema := NIL;
-  IF c.dialect = D.dbH2 THEN
+  IF c.dialect IN {D.dbH2,D.dbPostgres} THEN
     schema := c.db.getSchema();
     IF meta.storesUpperCaseIdentifiers() THEN name := name.toUpperCase(U.Locale.ROOT)
     ELSIF meta.storesLowerCaseIdentifiers() THEN name := name.toLowerCase(U.Locale.ROOT)
@@ -364,7 +376,8 @@ PROCEDURE (c: Connection) Tables(): T.StrArr;
   VAR meta: J.DatabaseMetaData; kinds: ARRAY 1 OF JL.String; schema: JL.String;
 BEGIN
   schema := NIL; kinds[0] := MKSTR("TABLE");
-  IF c.dialect = D.dbH2 THEN schema := c.db.getSchema(); kinds[0] := MKSTR("BASE TABLE") END;
+  IF c.dialect IN {D.dbH2,D.dbPostgres} THEN schema := c.db.getSchema() END;
+  IF c.dialect = D.dbH2 THEN kinds[0] := MKSTR("BASE TABLE") END;
   meta := c.db.getMetaData();
   RETURN TableNames(meta.getTables(c.db.getCatalog(),schema,MKSTR("%"),kinds))
 END Tables;
@@ -379,12 +392,14 @@ BEGIN
   END;
   meta := c.db.getMetaData(); product := meta.getDatabaseProductName(); catalog := c.db.getCatalog();
   IF product.equalsIgnoreCase(MKSTR("H2")) THEN c.dialect := D.dbH2
+  ELSIF product.equalsIgnoreCase(MKSTR("PostgreSQL")) THEN c.dialect := D.dbPostgres
   ELSIF product.equalsIgnoreCase(MKSTR("MariaDB")) OR product.equalsIgnoreCase(MKSTR("MySQL")) THEN
     c.dialect := D.dbMySql
   END;
   IF (catalog = NIL) OR (catalog.length() = 0) OR (c.dialect = 0) THEN
     c.Close; RETURN NIL
   END;
+  IF c.dialect = D.dbPostgres THEN c.ExecN("set standard_conforming_strings = on") END;
   c.db.setAutoCommit(FALSE);
   RETURN c
 RESCUE (x)
@@ -401,7 +416,7 @@ PROCEDURE (f: Factory) New(IN connectionString: ARRAY OF CHAR): D.Connection;
 BEGIN
   url := MKSTR(connectionString$);
   IF ~url.startsWith(MKSTR("jdbc:mariadb:")) & ~url.startsWith(MKSTR("jdbc:mysql:")) &
-     ~url.startsWith(MKSTR("jdbc:h2:file:")) THEN
+     ~url.startsWith(MKSTR("jdbc:h2:file:")) & ~url.startsWith(MKSTR("jdbc:postgresql:")) THEN
     RETURN NIL
   END;
   NEW(c); c.log := f.log;

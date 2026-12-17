@@ -85,6 +85,33 @@ password in the same environment variables as for the demo.
     export O3_WAF_TEST_JDBC_URL='jdbc:mariadb://127.0.0.1:3306/waf_test'
     python3 build-jvm.py --stage shared --output Builds/jvm-jdbc --jdbc-driver /path/to/jdbc-driver.jar
 
+## Use PostgreSQL with pgJDBC
+
+Create a UTF-8 PostgreSQL database and a dedicated schema owned by the
+application role. The app creates and upgrades its own tables, indexes,
+and identity sequences in the current schema. Set the role's credentials
+in `O3_WAF_DB_USER` and `O3_WAF_DB_PASSWORD`. Set
+`O3_WAF_ADMIN_PASSWORD` for the movie application's Admin account.
+
+Put a PostgreSQL JDBC URL in the demo working directory's `Config.txt`.
+The `currentSchema` parameter selects the schema used for SQL and
+metadata lookup.
+
+    AppStartup.jdbcUrl 'jdbc:postgresql://127.0.0.1:5432/waf?currentSchema=waf'
+
+Add the pgJDBC JAR to the JVM classpath.
+
+    java -Djava.awt.headless=true -cp "../jvm/classes:$JROOT/libs:/path/to/postgresql.jar" CP.O3bbMovieDemo.O3bbMovieDemo
+
+For the regression suite, use a fresh, empty schema and set the same
+environment variables as for the demo. From the repository root, run:
+
+    export O3_WAF_TEST_JDBC_URL='jdbc:postgresql://127.0.0.1:5432/waf_test?currentSchema=waf'
+    python3 build-jvm.py --stage shared --output Builds/jvm-postgres --jdbc-driver /path/to/postgresql.jar
+
+The demo creates the Admin account and starts with an empty movie and
+genre collection. The test leaves its demo tables in the selected schema.
+
 ## Use an embedded H2 database
 
 H2 runs inside the WAF JVM. Use Java 11 or later and add the H2 JAR
