@@ -19,13 +19,15 @@
 
 MODULE O3bbHostSqlDbJdbc;
 IMPORT D := O3hostSqlDb, F := O3baseFiles, T := O3baseTypes,
-  Log := O3baseLog, J := java_sql, JL := java_lang;
+  Log := O3baseLog, J := java_sql, JL := java_lang, U := java_util;
 CONST
   copyright* = D.copyright; license* = D.license;
 TYPE
   Factory = POINTER TO RECORD (D.Factory) END;
   Connection = POINTER TO RECORD (D.Connection)
-    db: J.Connection
+    db: J.Connection;
+    dialect: INTEGER;
+    lastKey: LONGINT
   END;
   Result = POINTER TO RECORD (D.ResultSet)
     con: Connection;
@@ -193,7 +195,7 @@ PROCEDURE (c: Connection) Rollback;
 BEGIN c.db.rollback() END Rollback;
 
 PROCEDURE (c: Connection) Dbms(): INTEGER;
-BEGIN RETURN D.dbMySql END Dbms;
+BEGIN RETURN c.dialect END Dbms;
 
 PROCEDURE Bind(stmt: J.PreparedStatement; pos: INTEGER; blob: D.Blob);
   VAR n, count: INTEGER; bytes: POINTER TO ARRAY OF BYTE; rd: F.Reader;
@@ -208,16 +210,39 @@ BEGIN
   stmt.setBytes(pos,bytes)
 END Bind;
 
+PROCEDURE GeneratedKey(rs: J.ResultSet): LONGINT;
+  VAR obj: JL.Object; key: LONGINT;
+BEGIN
+  key := 0;
+  IF rs.next() THEN
+    obj := rs.getObject(1);
+    IF obj IS JL.Number THEN key := obj(JL.Number).longValue() END
+  END;
+  rs.close(); RETURN key
+RESCUE (x)
+  rs.close(); THROW(x)
+END GeneratedKey;
+
 PROCEDURE Execute(r: Result; cursorType: INTEGER; IN statement: ARRAY OF CHAR; blob: D.Blob): D.ResultSet;
-  VAR meta: J.ResultSetMetaData; cursor,i,pos: INTEGER;
+  VAR meta: J.ResultSetMetaData; cursor,i,pos: INTEGER; sql, trimmed: JL.String;
+      generatedKey: BOOLEAN;
 BEGIN
   ASSERT(cursorType IN {D.ctForwardOnly..D.ctDynamic},20);
   IF statement = "" THEN RETURN NIL END;
   r.cursorType := cursorType; r.row := -1;
-  IF cursorType = D.ctForwardOnly THEN cursor := J.ResultSet.TYPE_FORWARD_ONLY
-  ELSE cursor := J.ResultSet.TYPE_SCROLL_INSENSITIVE
+  sql := MKSTR(statement$); trimmed := sql.trim();
+  (* H2 supplies the key on the INSERT statement itself. SELECTs still use
+     the caller's cursor type, including scrollable WAF search results. *)
+  generatedKey := (r.con.dialect = D.dbH2) &
+                  trimmed.regionMatches(TRUE,0,MKSTR("insert"),0,6);
+  IF generatedKey THEN
+    r.stmt := r.con.db.prepareStatement(sql,J.Statement.RETURN_GENERATED_KEYS)
+  ELSE
+    IF cursorType = D.ctForwardOnly THEN cursor := J.ResultSet.TYPE_FORWARD_ONLY
+    ELSE cursor := J.ResultSet.TYPE_SCROLL_INSENSITIVE
+    END;
+    r.stmt := r.con.db.prepareStatement(sql,cursor,J.ResultSet.CONCUR_READ_ONLY)
   END;
-  r.stmt := r.con.db.prepareStatement(MKSTR(statement$),cursor,J.ResultSet.CONCUR_READ_ONLY);
   pos := 1;
   WHILE blob # NIL DO Bind(r.stmt,pos,blob); INC(pos); blob := blob.Next() END;
   r.end := ~r.stmt.execute();
@@ -230,6 +255,8 @@ BEGIN
       r.columns[i].maxlen := Length(r.columns[i].typ,meta.getPrecision(i+1));
       r.columns[i].auto := meta.isAutoIncrement(i+1)
     END
+  ELSIF generatedKey THEN
+    r.con.lastKey := GeneratedKey(r.stmt.getGeneratedKeys())
   END;
   RETURN r
 RESCUE (x)
@@ -255,7 +282,10 @@ RESCUE (x)
 END LastKey;
 
 PROCEDURE (c: Connection) LastAutoVal(): LONGINT;
-BEGIN RETURN LastKey(c.db.createStatement()) END LastAutoVal;
+BEGIN
+  IF c.dialect = D.dbH2 THEN RETURN c.lastKey END;
+  RETURN LastKey(c.db.createStatement())
+END LastAutoVal;
 
 PROCEDURE ReadColumns(rs: J.ResultSet; name: JL.String; OUT n: INTEGER): Column;
   VAR head,tail,col: Column;
@@ -291,13 +321,20 @@ RESCUE (x)
 END ReadKeys;
 
 PROCEDURE (c: Connection) TableColumns(IN tableName: ARRAY OF CHAR): D.Columns;
-  VAR meta: J.DatabaseMetaData; catalog,name: JL.String; col: Column;
+  VAR meta: J.DatabaseMetaData; catalog,schema,name: JL.String; col: Column;
       cols: D.Columns; i,n: INTEGER;
 BEGIN
   catalog := c.db.getCatalog(); name := MKSTR(tableName$); meta := c.db.getMetaData();
-  col := ReadColumns(meta.getColumns(catalog,NIL,name,NIL),name,n);
+  schema := NIL;
+  IF c.dialect = D.dbH2 THEN
+    schema := c.db.getSchema();
+    IF meta.storesUpperCaseIdentifiers() THEN name := name.toUpperCase(U.Locale.ROOT)
+    ELSIF meta.storesLowerCaseIdentifiers() THEN name := name.toLowerCase(U.Locale.ROOT)
+    END
+  END;
+  col := ReadColumns(meta.getColumns(catalog,schema,name,NIL),name,n);
   IF n = 0 THEN RETURN NIL END;
-  ReadKeys(meta.getPrimaryKeys(catalog,NIL,name),col);
+  ReadKeys(meta.getPrimaryKeys(catalog,schema,name),col);
   NEW(cols,n);
   FOR i := 0 TO n-1 DO
     Copy(col.name,cols[i].name); cols[i].typ := col.typ; cols[i].maxlen := col.maxlen;
@@ -324,10 +361,12 @@ RESCUE (x)
 END TableNames;
 
 PROCEDURE (c: Connection) Tables(): T.StrArr;
-  VAR meta: J.DatabaseMetaData; kinds: ARRAY 1 OF JL.String;
+  VAR meta: J.DatabaseMetaData; kinds: ARRAY 1 OF JL.String; schema: JL.String;
 BEGIN
-  kinds[0] := MKSTR("TABLE"); meta := c.db.getMetaData();
-  RETURN TableNames(meta.getTables(c.db.getCatalog(),NIL,MKSTR("%"),kinds))
+  schema := NIL; kinds[0] := MKSTR("TABLE");
+  IF c.dialect = D.dbH2 THEN schema := c.db.getSchema(); kinds[0] := MKSTR("BASE TABLE") END;
+  meta := c.db.getMetaData();
+  RETURN TableNames(meta.getTables(c.db.getCatalog(),schema,MKSTR("%"),kinds))
 END Tables;
 
 PROCEDURE Connect(c: Connection; url: JL.String): D.Connection;
@@ -339,8 +378,11 @@ BEGIN
   ELSE c.db := J.DriverManager.getConnection(url,user,password)
   END;
   meta := c.db.getMetaData(); product := meta.getDatabaseProductName(); catalog := c.db.getCatalog();
-  IF (catalog = NIL) OR (catalog.length() = 0) OR
-     (~product.equalsIgnoreCase(MKSTR("MariaDB")) & ~product.equalsIgnoreCase(MKSTR("MySQL"))) THEN
+  IF product.equalsIgnoreCase(MKSTR("H2")) THEN c.dialect := D.dbH2
+  ELSIF product.equalsIgnoreCase(MKSTR("MariaDB")) OR product.equalsIgnoreCase(MKSTR("MySQL")) THEN
+    c.dialect := D.dbMySql
+  END;
+  IF (catalog = NIL) OR (catalog.length() = 0) OR (c.dialect = 0) THEN
     c.Close; RETURN NIL
   END;
   c.db.setAutoCommit(FALSE);
@@ -358,7 +400,8 @@ PROCEDURE (f: Factory) New(IN connectionString: ARRAY OF CHAR): D.Connection;
   VAR c: Connection; url: JL.String;
 BEGIN
   url := MKSTR(connectionString$);
-  IF ~url.startsWith(MKSTR("jdbc:mariadb:")) & ~url.startsWith(MKSTR("jdbc:mysql:")) THEN
+  IF ~url.startsWith(MKSTR("jdbc:mariadb:")) & ~url.startsWith(MKSTR("jdbc:mysql:")) &
+     ~url.startsWith(MKSTR("jdbc:h2:file:")) THEN
     RETURN NIL
   END;
   NEW(c); c.log := f.log;

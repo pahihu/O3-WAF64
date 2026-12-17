@@ -43,7 +43,8 @@ Build and run the original movie application using the commands in
 original configuration and startup, authentication, and movie CRUD over
 loopback HTTP. It restarts the JVM to check the on-disk object store.
 The [optional JDBC configuration](Tests/JVM/README.md#use-a-sql-database)
-uses the original SQL object store with a MySQL or MariaDB database.
+uses the original SQL object store with MySQL, MariaDB, or an
+[embedded H2 database](Tests/JVM/README.md#use-an-embedded-h2-database).
 
 ## Installation
 

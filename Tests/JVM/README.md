@@ -85,6 +85,34 @@ password in the same environment variables as for the demo.
     export O3_WAF_TEST_JDBC_URL='jdbc:mariadb://127.0.0.1:3306/waf_test'
     python3 build-jvm.py --stage shared --output Builds/jvm-jdbc --jdbc-driver /path/to/jdbc-driver.jar
 
+## Use an embedded H2 database
+
+H2 runs inside the WAF JVM. Use Java 11 or later and add the H2 JAR
+to the runtime classpath. In the demo working directory, set
+`AppStartup.jdbcUrl` in `Config.txt`.
+
+    AppStartup.jdbcUrl 'jdbc:h2:file:./waf'
+
+Set `O3_WAF_ADMIN_PASSWORD` as for the other SQL backends. If the H2
+database uses JDBC credentials, set `O3_WAF_DB_USER` and
+`O3_WAF_DB_PASSWORD`. Those credentials are separate from the movie
+application's Admin account.
+
+    java -Djava.awt.headless=true -cp "../jvm/classes:$JROOT/libs:/path/to/h2.jar" CP.O3bbMovieDemo.O3bbMovieDemo
+
+This example stores data in `waf.mv.db` in the working directory. On
+first start, the app creates the schema and the Admin account. The
+movie and genre collections start empty. The port uses H2's native
+SQL dialect and scrollable JDBC results.
+
+To run the JDBC witness and the movie HTTP regression on H2, use a
+fresh absolute database path and run the shared build from the
+repository root. The test leaves the database file and its demo data
+at the path you supply.
+
+    export O3_WAF_TEST_JDBC_URL="jdbc:h2:file:$PWD/Builds/waf-h2-test"
+    python3 build-jvm.py --stage shared --output Builds/jvm-h2 --jdbc-driver /path/to/h2.jar
+
 ## Regression tests
 
 - FoundationSmoke: Base64 and Unicode.
