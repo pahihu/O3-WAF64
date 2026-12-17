@@ -15,7 +15,9 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
   response file objects without explicitly closing them). Locks are
   advisory and do not exclude unrelated shared readers. File lengths are
   limited to MAX(INTEGER) by the existing WAF interface.
-* Startup: explicit InitHosts and Shutdown. Anonymous blobs still use
+* Startup: explicit InitHosts and Shutdown. ConfigStd runs the shared
+  configuration parser and uses exported CP variables and parameterless
+  commands from BlackBoxJVM Meta. Anonymous blobs still use
   the original memory-file factory, since automatic disk-temp cleanup
   on dropped CP objects has not been ported.
 * WebServer: ActionNew/ActionStart/ActionStop, Cycle and explicit close,
@@ -24,12 +26,8 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
   address defaults to loopback. Errors propagate rather than being silently
   restarted. No GUI browser launch or profiling.
 
-The ServerSmoke test uses these adapters and the original WAF servlet
-dispatch, parser, sessions and static-file response; see Tests/JVM.
-It is a loopback test fixture, not a production server or AppStartup.
-The current original WAF session/authentication protocol has not been
-security-audited; do not expose this milestone to untrusted clients.
+* MovieDemo: console launcher for the original AppStartup and AppMovies.
+  It runs the standard startup files and drives the server until interrupted
+  or the configured run time elapses.
 
-Remaining: reusable BlackBoxJVM runtime, HostReflect, Meta, Config,
-full startup/configuration and original AppMovies runtime/persistence;
-optional database/dispatcher adapters.
+See [the JVM build and run instructions](../Tests/JVM/README.md).

@@ -17,7 +17,12 @@ These patches apply to pahihu/gpcp-JVM at
   remains on the stack. Without this fix, O3stdWebUser.Role.Fields fails
   verification. AppReflectionSmoke exercises the original procedure.
 
-The WAF build recompiles JavaUtil, AsmHelpers and AsmFrames and assembles
+* `gpcp-constructor-frames.patch`: keep the initialized record receiver
+  in slot zero across stack-map frames for constructor field initialization.
+  The original WAF page header allocates several arrays of records in its
+  constructor and exercises this on startup.
+
+The WAF build recompiles JavaUtil, AsmHelpers, AsmFrames and AsmUtil and assembles
 a private compiler JAR in the build output; the checkout is not modified.
 It accepts sources with the fixes already applied. The existing compiler
 JAR is used unchanged for the foundation smoke stage. AnyPtrSmoke tests OUT
@@ -29,5 +34,6 @@ if it has already been applied):
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-box.patch
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-frames.patch
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-xhr-frames.patch
+    git apply /path/to/O3-WAF64/CompilerPatches/gpcp-constructor-frames.patch
 
 Rebuild the JVM compiler after applying the patches.

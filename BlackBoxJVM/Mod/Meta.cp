@@ -1,17 +1,20 @@
 MODULE Meta;
-(* Headless record reflection using exported GPCP symbol metadata.
+(* Headless reflection using exported GPCP symbol metadata.
    No access to private Java members or arbitrary class construction. *)
 IMPORT JL := java_lang, JR := java_lang_reflect, JU := java_util, JIO := java_io;
 CONST
   boolTyp*=1; sCharTyp*=2; charTyp*=3; byteTyp*=4; sIntTyp*=5; intTyp*=6;
   longTyp*=7; sRealTyp*=8; realTyp*=9; setTyp*=10; arrTyp*=11; recTyp*=12;
-  ptrTyp*=13; anyRecTyp*=14; anyPtrTyp*=15; readOnly*=1;
+  ptrTyp*=13; anyRecTyp*=14; anyPtrTyp*=15;
+  hidden*=0; readOnly*=1; exported*=2;
+  varObj*=1; fieldObj*=2; typObj*=3; procObj*=4;
 TYPE
   Name* = ARRAY 256 OF CHAR;
   Item* = RECORD
-    typ*, vis*: INTEGER;
+    typ*, vis*, obj*: INTEGER;
     owner: JL.Object;
     field: JR.Field;
+    command: JR.Method;
     index: INTEGER;
     q: JL.String
   END;
@@ -53,7 +56,7 @@ BEGIN
 END Copy;
 
 PROCEDURE (IN i: Item) Valid*(): BOOLEAN, NEW;
-BEGIN RETURN i.typ # 0 END Valid;
+BEGIN RETURN i.obj # 0 END Valid;
 
 PROCEDURE (IN i: Item) Ref(): JL.Object, NEW;
 BEGIN
@@ -64,10 +67,10 @@ END Ref;
 
 PROCEDURE GetItem*(obj: ANYPTR; OUT i: Item);
 BEGIN
-  i.typ := 0; i.owner := NIL; i.field := NIL; i.index := -1; i.vis := 2;
+  i.typ := 0; i.obj := 0; i.owner := NIL; i.field := NIL; i.index := -1; i.vis := exported;
   IF obj = NIL THEN RETURN END; i.owner := obj(JL.Object);
   i.q := Get(MKSTR("J."),i.owner.getClass().getName());
-  IF i.q # NIL THEN i.typ := recTyp END
+  IF i.q # NIL THEN i.typ := recTyp; i.obj := varObj END
 END GetItem;
 
 PROCEDURE NewNamed*(IN name: ARRAY OF CHAR): ANYPTR;
@@ -91,16 +94,17 @@ END Len;
 
 PROCEDURE (IN i: Item) Index*(idx: INTEGER; OUT e: Item), NEW;
 BEGIN
-  e.typ := 0;
+  e.typ := 0; e.obj := 0;
   IF (idx < 0) OR (idx >= i.Len()) THEN RETURN END;
   e.owner := i.Ref(); e.field := NIL; e.index := idx; e.vis := i.vis;
-  e.q := Get(MKSTR("E."),Canon(i.q)); e.typ := Kind(e.q)
+  e.q := Get(MKSTR("E."),Canon(i.q)); e.typ := Kind(e.q);
+  IF e.typ # 0 THEN e.obj := fieldObj END
 END Index;
 
 PROCEDURE (IN i: Item) Lookup*(IN name: ARRAY OF CHAR; OUT f: Item), NEW;
   VAR q,k,t: JL.String;
 BEGIN
-  f.typ := 0;
+  f.typ := 0; f.obj := 0;
   IF i.typ # recTyp THEN RETURN END;
   q := Canon(i.q);
   WHILE q # NIL DO
@@ -110,13 +114,107 @@ BEGIN
       f.owner := i.Ref(); f.field := f.owner.getClass().getField(MKSTR(name$));
       f.index := -1; f.q := t; f.typ := Kind(t); f.vis := i.vis;
       IF Get(MKSTR("V."),k) # NIL THEN f.vis := readOnly END;
+      IF f.typ # 0 THEN f.obj := fieldObj END;
       RETURN
     END;
     q := Canon(Get(MKSTR("B."),q))
   END
 RESCUE (x)
-  f.typ := 0
+  f.typ := 0; f.obj := 0
 END Lookup;
+
+PROCEDURE ModuleClass(module: JL.String): JL.Class;
+BEGIN
+  RETURN JL.Class.forName(MKSTR("CP.").concat(module).concat(MKSTR(".")).concat(module))
+END ModuleClass;
+
+PROCEDURE Global(q: JL.String; dot: INTEGER; OUT item: Item);
+  VAR t, name: JL.String; c: JL.Class; params: POINTER TO ARRAY OF JL.Class;
+BEGIN
+  item.obj := 0; item.typ := 0; item.vis := exported; item.index := -1;
+  item.owner := NIL; item.field := NIL; item.command := NIL;
+  t := Get(MKSTR("G."),q);
+  IF t # NIL THEN
+    c := ModuleClass(q.substring(0,dot)); name := q.substring(dot+1);
+    item.field := c.getField(name); item.q := t; item.typ := Kind(t);
+    IF Get(MKSTR("V."),q) # NIL THEN item.vis := readOnly END;
+    IF item.typ # 0 THEN item.obj := varObj END
+  ELSIF Get(MKSTR("C."),q) # NIL THEN
+    c := ModuleClass(q.substring(0,dot));
+    params := NIL; item.command := c.getMethod(q.substring(dot+1),params);
+    item.obj := procObj
+  ELSE
+    item.q := q; item.typ := Kind(q);
+    IF item.typ # 0 THEN item.obj := typObj END
+  END
+RESCUE (x)
+  item.obj := 0; item.typ := 0
+END Global;
+
+PROCEDURE Dereference(IN i: Item; OUT target: Item);
+  VAR value: JL.Object;
+BEGIN
+  target.obj := 0; target.typ := 0;
+  target.field := NIL;
+  IF (i.typ # ptrTyp) OR (i.obj = typObj) THEN RETURN END;
+  value := i.Ref();
+  IF value = NIL THEN RETURN END;
+  target.owner := value; target.index := -1; target.vis := exported;
+  target.q := Get(MKSTR("E."),Canon(i.q));
+  target.typ := Kind(target.q);
+  IF Get(MKSTR("R."),Canon(i.q)) # NIL THEN
+    target.q := i.q; target.typ := recTyp
+  END;
+  IF target.typ # 0 THEN target.obj := varObj END
+END Dereference;
+
+PROCEDURE LookupPath*(IN path: ARRAY OF CHAR; OUT item: Item);
+  VAR p, dot, start, idx, digit: INTEGER; q: JL.String;
+      current, next: Item; name: Name;
+BEGIN
+  item.obj := 0; item.typ := 0;
+  dot := 0;
+  WHILE (path[dot] # 0X) & (path[dot] # ".") DO INC(dot) END;
+  IF (dot = 0) OR (path[dot] = 0X) THEN RETURN END;
+  p := dot+1;
+  WHILE (path[p] # 0X) & (path[p] # ".") & (path[p] # "[") DO INC(p) END;
+  q := MKSTR(path$);
+  Global(q.substring(0,p),dot,current);
+  WHILE current.Valid() & (path[p] # 0X) DO
+    IF current.obj IN {typObj,procObj} THEN RETURN END;
+    IF current.typ = ptrTyp THEN
+      Dereference(current,next); current := next;
+      IF ~current.Valid() THEN RETURN END
+    END;
+    IF path[p] = "." THEN
+      INC(p); start := p;
+      WHILE (path[p] # 0X) & (path[p] # ".") & (path[p] # "[") DO INC(p) END;
+      IF (p = start) OR (p-start >= LEN(name)) THEN RETURN END;
+      Copy(q.substring(start,p),name);
+      current.Lookup(name,next)
+    ELSIF path[p] = "[" THEN
+      INC(p); start := p; idx := 0;
+      WHILE (path[p] >= "0") & (path[p] <= "9") DO
+        digit := ORD(path[p])-ORD("0");
+        IF idx > (MAX(INTEGER)-digit) DIV 10 THEN RETURN END;
+        idx := idx*10+digit; INC(p)
+      END;
+      IF (p = start) OR (path[p] # "]") THEN RETURN END;
+      INC(p); current.Index(idx,next)
+    ELSE RETURN
+    END;
+    current := next
+  END;
+  item := current
+END LookupPath;
+
+PROCEDURE (IN i: Item) Call*(): BOOLEAN, NEW;
+  VAR ignored: JL.Object; args: POINTER TO ARRAY OF JL.Object;
+BEGIN
+  IF i.obj # procObj THEN RETURN FALSE END;
+  args := NIL; ignored := i.command.invoke(NIL,args);
+  RETURN TRUE
+END Call;
 
 PROCEDURE AllNames(q: JL.String): JL.String;
   VAR own, base: JL.String;

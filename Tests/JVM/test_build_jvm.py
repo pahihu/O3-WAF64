@@ -60,6 +60,15 @@ TYPE
 
   $T1* = ARRAY 2 OF ARRAY 3 OF CHAR;
 
+VAR
+  grid* : $T1;
+  locked- : Base;
+
+PROCEDURE Start*();
+PROCEDURE Setter*(n : INTEGER);
+PROCEDURE Result*() : INTEGER;
+PROCEDURE (r:Child) Run*();
+
 END Demo.
 """, props, {"CP.Demo.Demo_Base", "CP.Demo.Demo_Child"})
         self.assertEqual(props["F.Demo.Base.flags"], "SET")
@@ -68,6 +77,12 @@ END Demo.
         self.assertNotIn("N.Demo.Base", props)
         self.assertEqual(props["N.Demo.Child"], "CP.Demo.Demo_Child")
         self.assertEqual(props["E.Demo.$T1$element"], "CHAR")
+        self.assertEqual(props["G.Demo.grid"], "Demo.$T1")
+        self.assertEqual(props["V.Demo.locked"], "1")
+        self.assertEqual(props["C.Demo.Start"], "Demo")
+        self.assertNotIn("C.Demo.Setter", props)
+        self.assertNotIn("C.Demo.Result", props)
+        self.assertNotIn("C.Demo.Run", props)
 
     def test_real_sources(self):
         modules = build.inventory()

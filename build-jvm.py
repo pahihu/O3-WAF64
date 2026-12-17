@@ -179,14 +179,14 @@ def stage_sources(modules, output):
 
 
 def prepare_compiler(gpcp, output, env):
-    """Build the ANYPTR boxing and verification-frame fixes without changing GPCP."""
+    """Build the JVM emitter fixes without changing the GPCP checkout."""
     compiler = gpcp / "jars" / "gpcp.jar"
     srcdir = gpcp / "sources" / "gpcp"
     patchdir = output / "compiler"
     patchdir.mkdir()
     classdir = patchdir / "classes"
     classdir.mkdir()
-    syms = os.pathsep.join(map(str, (patchdir, srcdir, gpcp / "symfiles",
+    syms = os.pathsep.join(map(str, (srcdir, gpcp / "symfiles",
                                     gpcp / "symfiles" / "JvmSystem")))
     def replace_one(source, old, new, name):
         if source.count(new) == 1 and old not in source:
@@ -194,33 +194,45 @@ def prepare_compiler(gpcp, output, env):
         if source.count(old) != 1:
             raise ValueError("GPCP " + name + " source changed; review compiler patch")
         return source.replace(old, new)
-    for name in ("JavaUtil", "AsmHelpers", "AsmFrames"):
+    patched_modules = ("JavaUtil", "AsmHelpers", "AsmFrames", "AsmUtil")
+    for name in patched_modules:
         source = (srcdir / (name + ".cp")).read_bytes()
+        nl = b"\r\n" if b"\r\n" in source else b"\n"
         if name == "JavaUtil":
             source = replace_one(source, b"boxTp[ Ty.anyPtr ] := NIL;",
                                  b"boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );", name)
             # A local activation record has its concrete XHR subtype, not
             # the static-link base class, across array-allocation frames.
-            nl = b"\r\n" if b"\r\n" in source else b"\n"
             source = replace_one(source, b"jf.AloadLocal( pTp.argN, xhrPtr );" + nl,
                                  b"jf.AloadLocal( pTp.argN, scp.xhrType );" + nl, name)
+        elif name == "AsmUtil":
+            # Array field initialization emits branches after the superclass
+            # constructor. Those frames must include the receiver in slot 0.
+            old = b"emtr.mthFrame := Frm.SigFrame( sg, emtr.procNam, NIL );"
+            new = b"emtr.mthFrame := Frm.SigFrame( sg, emtr.procNam, rec.xName );"
+            start = source.index(b"PROCEDURE (emtr : AsmEmitter)RecMakeInit*")
+            end = source.index(b"END RecMakeInit;", start)
+            source = source[:start] + replace_one(source[start:end], old, new, name) + source[end:]
         else:
             # Base-type ANYPTR/ANYREC are JVM references, not TOP slots.
             # Preserve the source's native line-ending convention.
-            nl = b"\r\n" if b"\r\n" in source else b"\n"
             for lhs in (("elem.dclTp", "newFE.dclTp") if name == "AsmFrames" else ("rslt",)):
                 old = b"| Ty.anyRec .. Ty.sStrN :" + nl + b"          " + lhs.encode() + b" := ASM.Opcodes.TOP;"
                 new = (b"| Ty.anyRec, Ty.anyPtr :" + nl + b"          " + lhs.encode()
                        + b" := MKSTR( type.xName^ );" + nl + b"      | Ty.strN, Ty.sStrN :"
                        + nl + b"          " + lhs.encode() + b" := ASM.Opcodes.TOP;")
                 source = replace_one(source, old, new, name)
-        (patchdir / (name + ".cp")).write_bytes(source)
+        # Compile each implementation-only change against the original
+        # symbols to avoid dependency key mismatches in the compiler sources.
+        module_dir = patchdir / name
+        module_dir.mkdir()
+        (module_dir / (name + ".cp")).write_bytes(source)
         subprocess.run(["java", "-Djava.awt.headless=true", "-DCPSYM=" + syms,
                         "-jar", str(compiler), "-clsdir:" + str(classdir),
-                        name + ".cp"], cwd=patchdir, env=env, check=True)
+                        name + ".cp"], cwd=module_dir, env=env, check=True)
     classes = {p.relative_to(classdir).as_posix(): p
                for p in classdir.rglob("*.class")}
-    for name in ("JavaUtil", "AsmHelpers", "AsmFrames"):
+    for name in patched_modules:
         if f"CP/{name}/{name}.class" not in classes:
             raise RuntimeError(name + " compiler patch did not emit classes")
     jar = patchdir / "gpcp.jar"
@@ -248,9 +260,8 @@ def compile_stage(modules, output, gpcp, stage):
     modules = dict(modules)
     # The adaptations can introduce explicit imports required by GPCP.
     for module, (path, source, _) in list(modules.items()):
-        if module.startswith(("O3base", "O3host", "O3std", "O3app", "App")):
-            source = adapt(module, source)
-            modules[module] = (path, source, header(source)[1])
+        source = adapt(module, source)
+        modules[module] = (path, source, header(source)[1])
     compiler = gpcp / "jars" / "gpcp.jar"
     tests = ["FoundationSmoke"]
     if stage in ("base", "shared"):
@@ -263,7 +274,7 @@ def compile_stage(modules, output, gpcp, stage):
         source = test.read_text(encoding="ascii")
         name, deps = header(source)
         modules[name] = (test, source, deps)
-    roots = tests
+    roots = tests + (["O3bbMovieDemo"] if stage == "shared" else [])
     if stage in ("base", "shared"):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
@@ -313,6 +324,10 @@ def compile_stage(modules, output, gpcp, stage):
                   "AppReflectionSmoke": "O3 JVM original application reflection OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
+    if stage == "shared":
+        from jvm_movie_test import run_movie
+        run_movie(["java", "-Djava.awt.headless=true", "-cp", classpath,
+                   "CP.O3bbMovieDemo.O3bbMovieDemo"], ROOT / "App", env)
 
 
 def main():

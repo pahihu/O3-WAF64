@@ -1,0 +1,12 @@
+diff --git a/sources/gpcp/AsmUtil.cp b/sources/gpcp/AsmUtil.cp
+--- a/sources/gpcp/AsmUtil.cp
++++ b/sources/gpcp/AsmUtil.cp
+@@ -1390,7 +1390,7 @@
+         ASM.Opcodes.ACC_PUBLIC, "<init>", MKSTR(sg^), NIL, jlsEmptyArr );
+     emtr.thisMv := mv;
+     emtr.procNam := BOX("<init>");
+-    emtr.mthFrame := Frm.SigFrame( sg, emtr.procNam, NIL );
++    emtr.mthFrame := Frm.SigFrame( sg, emtr.procNam, rec.xName );
+     emtr.SetProcData( );
+     mv.visitCode();
+ 

@@ -1,5 +1,6 @@
 MODULE ReflectSmoke;
-IMPORT CPmain, Console, O3bbHostReflect, H := O3hostReflect;
+IMPORT CPmain, Console, Meta, O3bbMeta, O3bbHostReflect,
+  Dates := O3baseDates, H := O3hostReflect;
 TYPE
   Base* = POINTER TO EXTENSIBLE RECORD
     flags*: SET; locked-: INTEGER; hidden: INTEGER
@@ -13,7 +14,19 @@ TYPE
     ptr*: Base
   END;
 VAR f: H.Factory; p: Child; o,a,e: H.Object; fields: H.ObjArr; any: ANYPTR;
-    name: ARRAY 256 OF CHAR;
+    name: ARRAY 256 OF CHAR; item: Meta.Item;
+    current*: Child; readOnly-: Child; stamp*: Dates.Stamp;
+    count*: INTEGER; unexported: INTEGER;
+
+PROCEDURE Advance*;
+BEGIN INC(count) END Advance;
+
+PROCEDURE WithArgument*(inc: INTEGER);
+BEGIN INC(count,inc) END WithArgument;
+
+PROCEDURE Private;
+BEGIN INC(unexported) END Private;
+
 BEGIN
   f := O3bbHostReflect.New();
   any := f.New("ReflectSmoke.Child"); ASSERT(any IS Child); p := any(Child);
@@ -47,5 +60,30 @@ BEGIN
   f.ClearFields(p); ASSERT(p.n = 0); ASSERT(p.flags = {}); ASSERT(p.ptr = NIL);
   ASSERT(p.grid[1,2] = 0); ASSERT(p.name = "");
   ASSERT(f.New("java.lang.String") = NIL); ASSERT(f.New("Missing.Type") = NIL);
+  O3bbMeta.Set("ReflectSmoke.count","41"); ASSERT(count = 41);
+  Meta.LookupPath("ReflectSmoke.Advance",item);
+  ASSERT(item.Valid() & (item.obj = Meta.procObj) & item.Call());
+  ASSERT(count = 42);
+  Meta.LookupPath("ReflectSmoke.WithArgument",item); ASSERT(~item.Valid());
+  Meta.LookupPath("ReflectSmoke.Private",item); ASSERT(~item.Valid());
+  Meta.LookupPath("ReflectSmoke.unexported",item); ASSERT(~item.Valid());
+  O3bbMeta.Set("ReflectSmoke.current","ReflectSmoke.Child");
+  ASSERT(current # NIL); readOnly := current;
+  Meta.LookupPath("ReflectSmoke.readOnly",item);
+  ASSERT((item.vis = Meta.readOnly) & (item.PtrVal() = current));
+  O3bbMeta.Set("ReflectSmoke.readOnly.grid[1][2]","123");
+  ASSERT(current.grid[1,2] = 123);
+  O3bbMeta.Set("ReflectSmoke.current.big","9223372036854775807");
+  ASSERT(current.big = MAX(LONGINT));
+  O3bbMeta.Set("ReflectSmoke.current.ptr","ReflectSmoke.readOnly");
+  ASSERT(current.ptr = current);
+  O3bbMeta.Set("ReflectSmoke.current.ptr","");
+  ASSERT(current.ptr = NIL);
+  Meta.LookupPath("ReflectSmoke.current.ptr.n",item); ASSERT(~item.Valid());
+  Meta.LookupPath("ReflectSmoke.current.grid[999999999999]",item); ASSERT(~item.Valid());
+  Meta.LookupPath("ReflectSmoke.current.grid[1]oops",item); ASSERT(~item.Valid());
+  O3bbMeta.Set("ReflectSmoke.stamp","2026-12-17 01:02:03.004");
+  ASSERT((stamp.year = 2026) & (stamp.month = 12) & (stamp.day = 17));
+  ASSERT((stamp.hour = 1) & (stamp.minute = 2) & (stamp.second = 3) & (stamp.msec = 4));
   Console.WriteString("O3 JVM reflection OK"); Console.WriteLn
 END ReflectSmoke.

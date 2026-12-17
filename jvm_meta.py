@@ -12,6 +12,7 @@ DECL = re.compile(r"^  ([\w$]+)[*-] = (.*)$")
 FIELD = re.compile(r"^\s+([\w$]+)([*-])\s*:\s*(.*?)\s*;?$")
 RECORD = re.compile(r"(POINTER TO )?(?:(ABSTRACT|LIMITED|EXTENSIBLE) )?RECORD(?: \(([^)]+)\))?$")
 ARRAY = re.compile(r"(POINTER TO )?ARRAY(?: \d+)? OF (.+)$")
+COMMAND = re.compile(r"^PROCEDURE ([\w$]+)\*\(\);$")
 
 
 def parse(module, source, props, classes):
@@ -56,15 +57,22 @@ def parse(module, source, props, classes):
             props["A." + q] = qualify(expr)
         return False
 
-    in_types = False
+    section = None
     current = None
     names = []
     for line in source.splitlines():
-        if line == "TYPE":
-            in_types = True
-        elif line and not line.startswith(" "):
-            in_types = False
-        if not in_types:
+        if line and not line.startswith(" "):
+            section = line
+        command = COMMAND.fullmatch(line)
+        if command:
+            props["C." + qualify(command[1])] = module
+        if section == "VAR" and (field := FIELD.fullmatch(line)):
+            name, visibility, typ = field.groups()
+            q = qualify(name)
+            props["G." + q] = qualify(typ)
+            if visibility == "-":
+                props["V." + q] = "1"
+        if section != "TYPE":
             continue
         decl = DECL.match(line)
         if decl:

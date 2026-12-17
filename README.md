@@ -32,18 +32,16 @@ the two native library interfaces are symbol-only); its compiled Code/Sym
 files must not be mixed with the other target. ODC source files are the
 authoritative compiler inputs; CP mirrors are for review.
 
-## Headless JVM target (in progress)
+## Headless JVM target
 
 The fourth overlay, `O3bbJVM`, uses GPCP's JVM backend and the original
 framework modules without a native BlackBox installation. `BlackBoxJVM`
 is reserved for reusable headless compatibility services.
 
-See [Tests/JVM/README.md](Tests/JVM/README.md) for the automated source
-extraction, compilation and smoke tests. The framework and movie demo
-servlet compile. The original server now runs a loopback HTTP test using
-JVM sockets, files and a headless cycle adapter. Reflection, original
-configuration/startup and movie demo runtime remain pending. Native
-target instructions below are unchanged.
+Build and run the original movie application using the commands in
+[Tests/JVM/README.md](Tests/JVM/README.md). The shared build tests the
+original configuration and startup, authentication, and movie CRUD over
+loopback HTTP. It restarts the JVM to check the on-disk object store.
 
 ## Installation
 

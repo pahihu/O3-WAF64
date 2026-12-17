@@ -18,10 +18,11 @@
 *)
 
 MODULE O3bbStartup;
-(* Explicit headless host initialization. Config/ConfigStd and
-   the original AppStartup are added once configuration is ported. *)
+(* Explicit headless host initialization and standard configuration. *)
 IMPORT HFiles := O3hostFiles, HNet := O3hostNet, HUtil := O3hostUtil,
-  Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect, O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer;
+  Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect,
+  O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer,
+  O3stdFiles, O3baseTypes, O3bbMeta, Meta, JL := java_lang;
 CONST copyright* = O3bbHostUtil.copyright; license* = O3bbHostUtil.license;
 VAR initialized-: BOOLEAN;
 
@@ -39,6 +40,37 @@ BEGIN
     initialized := TRUE
   END
 END InitHosts;
+
+PROCEDURE Config*(IN path: ARRAY OF CHAR);
+  VAR c: O3stdFiles.Config; i: INTEGER; item: Meta.Item; key: JL.String; name: Meta.Name;
+BEGIN
+  InitHosts;
+  IF ~HFiles.factory.FileExists(path) THEN RETURN END;
+  c.Read(path);
+  IF c.key = NIL THEN RETURN END;
+  FOR i := 0 TO LEN(c.key)-1 DO
+    key := MKSTR(c.key[i]$);
+    IF key.endsWith(MKSTR("()")) THEN key := key.substring(0,key.length()-2) END;
+    Meta.Copy(key,name); Meta.LookupPath(name,item);
+    IF item.obj = Meta.procObj THEN
+      IF ~item.Call() THEN Log.Error("O3bbStartup.Config","command failed: " + name$) END
+    ELSIF (item.obj IN {Meta.varObj,Meta.fieldObj}) & (item.vis = Meta.exported) THEN
+      O3bbMeta.PutVal(item,c.val[i])
+    ELSE
+      Log.Error("O3bbStartup.Config","expected exported variable or command: " + name$);
+      JL.System.err.println(MKSTR("O3bbStartup.Config: invalid key ").concat(key));
+      HALT(100)
+    END
+  END
+END Config;
+
+PROCEDURE ConfigStd*;
+BEGIN
+  Config("ConfigPre.txt"); Config("Config.txt");
+  IF HFiles.factory.FileExists("ConfigPost.txt") THEN Config("ConfigPost.txt")
+  ELSE Config("App/ConfigPost.txt")
+  END
+END ConfigStd;
 
 PROCEDURE Shutdown*;
 BEGIN

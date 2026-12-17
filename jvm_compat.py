@@ -1,6 +1,90 @@
 """Narrow, checked source adaptations for GPCP; native ODCs stay authoritative."""
 
 def adapt(module, source):
+    if module == "O3bbMeta":
+        source = checked(source, "\tMeta,\n", "\tMeta, JL := java_lang,\n", module)
+        start = source.index("TYPE\n")
+        end = source.index("PROCEDURE PutVal*")
+        source = source[:start] + """PROCEDURE PutInt(IN item: Meta.Item; IN name: ARRAY OF CHAR; value: INTEGER);
+  VAR field: Meta.Item;
+BEGIN
+  item.Lookup(name,field); field.PutIntVal(value)
+END PutInt;
+
+""" + source[end:]
+        source = checked(source, "VAR target : Meta.Item; mod, type : Meta.Name;\n\t\tqualident : ARRAY 256 OF CHAR; ok : BOOLEAN;", "VAR target : Meta.Item; qualident : Meta.Name; ok : BOOLEAN;", module)
+        source = checked(source, "date : Date; time : Time; stamp : Stamp;", "date : Dates.Date; time : Dates.Time; stamp : Dates.Stamp;", module)
+        source = checked(source, "item.obj = Meta.varObj", "item.obj IN {Meta.varObj, Meta.fieldObj}", module)
+        source = checked(source, "item.PutLongVal(Strings.Int(s))", "item.PutLongVal(JL.Long.parseLong(MKSTR(s$)))", module)
+        source = checked(source, "item.PutPtrVal(target.New())", "item.PutPtrVal(Meta.NewNamed(s))", module)
+        source = checked(source, 'item.GetTypeName(mod,type); qualident := mod + "." + type;', "item.TypeName(qualident);", module)
+        for typ, args, fields in (
+            ("date", '"",s', ("year", "month", "day")),
+            ("time", "s", ("hour", "minute", "second")),
+            ("stamp", "s", ("year", "month", "day", "hour", "minute", "second", "msec")),
+        ):
+            source = checked(source, f"{typ}.val.StrSet({args}); item.PutVal({typ},ok)",
+                             f"{typ}.StrSet({args}); ok := TRUE;\n\t\t\t\t" +
+                             "; ".join(f'PutInt(item,"{field}",{typ}.{field})' for field in fields),
+                             module)
+        source = checked(source, "IF item.BaseTyp() = Meta.charTyp THEN\n\t\t\t\titem.PutStringVal(s,ok)\n\t\t\tELSE ok := FALSE\n\t\t\tEND;", "item.PutStringVal(s,ok);", module)
+        source = checked(source, "ASSERT(ok,106)\n\t\tEND", "ASSERT(ok,106)\n\t\tELSE HALT(107)\n\t\tEND", module)
+        source = checked(source, "IN var, val", "IN path, val", module)
+        source = checked(source, 'ASSERT(var # "", 20);', 'ASSERT(path # "", 20);', module)
+        source = checked(source, "Meta.LookupPath(var,item)", "Meta.LookupPath(path,item)", module)
+    if module == "O3stdFiles":
+        # Consume the closing quote before reading the next token.
+        old = "\t\t\t\t\ts[i] := 0X;\n"
+        if source.count(old) != 3:
+            raise ValueError(module + ": compatibility source changed")
+        source = source.replace(old, old + "\t\t\t\t\tIF ~rd.end THEN rd.Char(ch) END;\n", 2)
+        source = checked(source, "\t\t\t\tfile.Close;\n\t\t\tEND;", "\t\t\tEND;\n\t\t\tfile.Close;", module)
+    if module == "AppStartup":
+        start = source.index("\tBConfig :=")
+        end = source.index("\tAppMovies;", start)
+        source = source[:start] + ("\tO3bbStartup, O3hostUtil, JL := java_lang,\n"
+                                   "\tO3baseDates, O3baseTypes, O3baseWebElements, O3baseWebElements2,\n") + source[end:]
+        source = checked(source, "openBrowser* : BOOLEAN;", "openBrowser* : BOOLEAN; (* retained for configuration compatibility *)\n\tpm: SObjects.PmDir;", module)
+        source = checked(source, "VAR om : Objects.ObjectManager; pm : Objects.PersistenceManager;", "VAR om : Objects.ObjectManager; cls: JL.Class;", module)
+        source = checked(source, "\t\t(* Object-Manager *)", """\t\tIF BWs.action # NIL THEN RETURN END;
+        O3bbStartup.InitHosts;
+        (* Resolve original registrations before deserializing App/Objects. *)
+        cls := JL.Class.forName(MKSTR("CP.O3stdWebUser.O3stdWebUser"));
+        cls := JL.Class.forName(MKSTR("CP.AppMovies.AppMovies"));
+        BWs.ActionStart(httpAddr,httpPort,httpPortMax);
+        ASSERT(BWs.action # NIL,101);
+\t\t(* Object-Manager *)""", module)
+        source = checked(source, "\t\tBWs.ActionStart(httpAddr,httpPort,httpPortMax);\t\t(* start WebServer *)\n", "", module)
+        source = checked(source, "\t\t\t(* Invoke the Web-Browser *)\n\t\t\tIF openBrowser THEN BWs.InvokeWebBrowser END;", "", module)
+        source = checked(source, "END Start;\n", """END Start;
+
+PROCEDURE Stop*;
+BEGIN
+  O3bbStartup.Shutdown;
+  IF pm # NIL THEN pm.Close; pm := NIL END
+END Stop;
+
+PROCEDURE Run*(seconds: INTEGER);
+  VAR deadline: LONGINT;
+BEGIN
+  ASSERT(seconds >= 0,20);
+  deadline := O3hostUtil.clock.Ticks() + LONG(seconds) * 1000;
+  WHILE (BWs.action # NIL) & ((seconds = 0) OR (O3hostUtil.clock.Ticks() < deadline)) DO
+    BWs.Cycle;
+    JL.Thread.sleep(BWs.action.cycle)
+  END;
+  Stop;
+RESCUE (x)
+  Stop; IF ~(x IS JL.InterruptedException) THEN THROW(x) END
+END Run;
+""", module)
+        start = source.index("    VAR deadline: LONGINT;", source.index("PROCEDURE ServeFor*"))
+        end = source.index("    END ServeFor;", start)
+        source = source[:start] + "BEGIN Start; Run(seconds)\n" + source[end:]
+        source = checked(source, "\topenBrowser := TRUE;\n", "\topenBrowser := FALSE;\n", module)
+        source = checked(source, "\tLog.log.level := Log.warn;\n", "", module)
+        start = source.index("\tIF BConfig.developer THEN")
+        source = source[:start] + "END AppStartup.\n"
     if module == "O3baseStrings":
         # HexValid guarantees the alternatives, but GPCP cannot prove that
         # across the call. Explicitly reject the unreachable invalid digit.
@@ -83,6 +167,13 @@ def adapt(module, source):
                 raise ValueError(module + ": compatibility source changed: " + old)
             source = source.replace(old, new)
     if module == "O3stdObjects":
+        # A HALT inside a WITH arm emits an unreachable GOTO without a JVM
+        # stack map frame. Keep the trap in a separate procedure.
+        source = checked(source, "PROCEDURE (VAR or : ObjReader) Read*",
+                         "PROCEDURE UnsupportedNestedRecord;\nBEGIN HALT(126) END UnsupportedNestedRecord;\n\n"
+                         "PROCEDURE (VAR or : ObjReader) Read*", module)
+        source = checked(source, "|\tfield : Objects.Struct DO HALT(126);",
+                         "|\tfield : Objects.Struct DO UnsupportedNestedRecord;", module)
         source = checked(source, '"invalid qualident: " + or.sp)', '"invalid qualident: " + or.sp$)', module)
         source = checked(source, " + or.names[0] +", " + or.names[0]$ +", module)
         source = checked(source, "list := Lists.New(NIL);\n\t\tDo(HReflect", "fields := NIL; list := Lists.New(NIL);\n\t\tDo(HReflect", module)
@@ -139,7 +230,7 @@ def adapt(module, source):
         source = checked(source, "keys := {}; data := NIL;", "keys := {}; data := NIL; user := NIL;", module)
         source = checked(source, 'Sets.StrToArr(str,";",arr);', 'arr := NIL; Sets.StrToArr(str,";",arr);', module)
     if module == "AppMovies":
-        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseTypes, O3baseWebHttp, O3hostSqlDb,\n", module)
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseDates, O3baseTypes, O3baseWebHttp, O3hostSqlDb,\n", module)
         source = checked(source, "Servlet = POINTER TO LIMITED RECORD", "Servlet* = POINTER TO LIMITED RECORD", module)
         source = checked(source, "(s : Servlet) Info (", "(s : Servlet) Info* (", module)
         source = checked(source, "(s : Servlet) Do (", "(s : Servlet) Do* (", module)
