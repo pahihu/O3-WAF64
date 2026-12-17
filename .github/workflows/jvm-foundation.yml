@@ -28,5 +28,5 @@ jobs:
           persist-credentials: false
       - run: python3 Tests/JVM/test_build_jvm.py
       - run: python3 build-jvm.py --gpcp gpcp-JVM --output "${RUNNER_TEMP}/waf-jvm"
-      - name: Compile complete O3base layer (diagnostic)
+      - name: Compile and test complete O3base layer
         run: python3 build-jvm.py --gpcp gpcp-JVM --stage base --output "${RUNNER_TEMP}/waf-jvm-base"

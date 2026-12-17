@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import shutil
+import zipfile
 
 from odc_source import read
 from jvm_compat import adapt
@@ -176,6 +178,47 @@ def stage_sources(modules, output):
                    indent=2) + "\n", encoding="utf-8")
 
 
+def prepare_compiler(gpcp, output, env):
+    """Build the narrowly scoped ANYPTR boxing fix without changing GPCP."""
+    compiler = gpcp / "jars" / "gpcp.jar"
+    srcdir = gpcp / "sources" / "gpcp"
+    source = (srcdir / "JavaUtil.cp").read_bytes()
+    old = b"boxTp[ Ty.anyPtr ] := NIL;"
+    new = b"boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );"
+    if source.count(new) == 1 and old not in source:
+        # A compiler checkout with the fix already in its source still needs
+        # JavaUtil rebuilt, since its bundled jar may predate the fix.
+        pass
+    elif source.count(old) == 1:
+        source = source.replace(old, new)
+    else:
+        raise ValueError("GPCP JavaUtil source changed; review compiler patch")
+    patchdir = output / "compiler"
+    patchdir.mkdir()
+    (patchdir / "JavaUtil.cp").write_bytes(source)
+    classdir = patchdir / "classes"
+    classdir.mkdir()
+    syms = os.pathsep.join(map(str, (srcdir, gpcp / "symfiles",
+                                    gpcp / "symfiles" / "JvmSystem")))
+    subprocess.run(["java", "-Djava.awt.headless=true", "-DCPSYM=" + syms,
+                    "-jar", str(compiler), "-clsdir:" + str(classdir),
+                    "JavaUtil.cp"], cwd=patchdir, env=env, check=True)
+    classes = {p.relative_to(classdir).as_posix(): p
+               for p in classdir.rglob("*.class")}
+    if "CP/JavaUtil/JavaUtil.class" not in classes:
+        raise RuntimeError("JavaUtil compiler patch did not emit classes")
+    jar = patchdir / "gpcp.jar"
+    with zipfile.ZipFile(compiler) as original, zipfile.ZipFile(jar, "w") as out:
+        for entry in original.infolist():
+            if entry.filename not in classes:
+                out.writestr(entry, original.read(entry))
+        for name, path in classes.items():
+            out.write(path, name, compress_type=zipfile.ZIP_DEFLATED)
+    for dependency in ("cprts.jar", "asm-5.1.jar"):
+        shutil.copyfile(gpcp / "jars" / dependency, patchdir / dependency)
+    return jar
+
+
 def compile_stage(modules, output, gpcp, stage):
     if not (gpcp / "jars" / "gpcp.jar").is_file():
         raise ValueError("gpcp-JVM checkout missing jars/gpcp.jar: " + str(gpcp))
@@ -187,23 +230,35 @@ def compile_stage(modules, output, gpcp, stage):
     env["CPSYM"] = os.pathsep.join(map(str, (
         work, gpcp / "symfiles", gpcp / "symfiles" / "JvmSystem")))
     modules = dict(modules)
-    test = ROOT / "Tests" / "JVM" / "FoundationSmoke.cp"
-    source = test.read_text(encoding="ascii")
-    name, deps = header(source)
-    modules[name] = (test, source, deps)
-    roots = [name]
-    if stage == "base":
-        roots = sorted(n for n in modules if n.startswith("O3base")) + roots
+    # The adaptations can introduce explicit imports required by GPCP.
+    for module, (path, source, _) in list(modules.items()):
+        if module.startswith(("O3base", "O3host", "O3std", "O3app", "App")):
+            source = adapt(module, source)
+            modules[module] = (path, source, header(source)[1])
+    compiler = gpcp / "jars" / "gpcp.jar"
+    tests = ["FoundationSmoke"]
+    if stage in ("base", "shared"):
+        compiler = prepare_compiler(gpcp, output, env)
+        tests.extend(("WebBaseSmoke", "AnyPtrSmoke"))
+    for test_name in tests:
+        test = ROOT / "Tests" / "JVM" / (test_name + ".cp")
+        source = test.read_text(encoding="ascii")
+        name, deps = header(source)
+        modules[name] = (test, source, deps)
+    roots = tests
+    if stage in ("base", "shared"):
+        prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
+        roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
     compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM"))
     (output / "compile-order.txt").write_text(
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
         cp = work / (module + ".cp")
-        cp.write_text(compiler_ascii(adapt(module, modules[module][1])), encoding="ascii")
+        cp.write_text(compiler_ascii(modules[module][1]), encoding="ascii")
         print("Compiling", module, flush=True)
         cmd = ["java", "-Djava.awt.headless=true",
                "-DCPSYM=" + env["CPSYM"], "-jar",
-               str(gpcp / "jars" / "gpcp.jar"), cp.name]
+               str(compiler), cp.name]
         proc = subprocess.run(cmd, cwd=work, env=env)
         if proc.returncode or not (work / (module + ".cps")).is_file():
             listing = work / (module + ".lst")
@@ -211,14 +266,18 @@ def compile_stage(modules, output, gpcp, stage):
                 print(listing.read_text(errors="replace"), file=sys.stderr)
             raise RuntimeError("GPCP failed: " + module)
     classpath = os.pathsep.join(map(str, (work, gpcp / "libs")))
-    cmd = ["java", "-Djava.awt.headless=true", "-cp", classpath,
-           "CP.FoundationSmoke.FoundationSmoke"]
-    result = subprocess.run(cmd, cwd=work, env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True)
-    print(result.stdout, end="")
-    if result.returncode or "O3 JVM foundation OK" not in result.stdout:
-        raise RuntimeError("foundation smoke test failed")
+    for name in tests:
+        cmd = ["java", "-Djava.awt.headless=true", "-cp", classpath,
+               "CP." + name + "." + name]
+        result = subprocess.run(cmd, cwd=work, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True)
+        print(result.stdout, end="")
+        marker = {"FoundationSmoke": "O3 JVM foundation OK",
+                  "WebBaseSmoke": "O3 JVM web base OK",
+                  "AnyPtrSmoke": "GPCP ANYPTR boxing OK"}[name]
+        if result.returncode or marker not in result.stdout:
+            raise RuntimeError(name + " failed")
 
 
 def main():
@@ -226,7 +285,7 @@ def main():
     parser.add_argument("--gpcp", type=Path, default=Path(os.environ.get(
         "JROOT", ROOT.parent / "gpcp-JVM")))
     parser.add_argument("--output", type=Path, default=ROOT / "Builds" / "jvm")
-    parser.add_argument("--stage", choices=("extract", "smoke", "base"),
+    parser.add_argument("--stage", choices=("extract", "smoke", "base", "shared"),
                         default="smoke")
     args = parser.parse_args()
     output = args.output.resolve()

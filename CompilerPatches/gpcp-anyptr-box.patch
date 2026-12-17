@@ -1,0 +1,13 @@
+diff --git a/sources/gpcp/JavaUtil.cp b/sources/gpcp/JavaUtil.cp
+index 33858fb..21ee004 100644
+--- a/sources/gpcp/JavaUtil.cp
++++ b/sources/gpcp/JavaUtil.cp
+@@ -2343,7 +2343,7 @@ BEGIN
+   boxTp[ Ty.realN ] := Ty.mkArrayOf( Blt.realTp );
+   boxTp[ Ty.setN  ] := boxTp[Ty.intN];
+   boxTp[ Ty.anyRec ] := NIL;
+-  boxTp[ Ty.anyPtr ] := NIL;
++  boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );
+   boxTp[ Ty.strN  ] := NIL;
+   boxTp[ Ty.sStrN ] := NIL;
+   boxTp[ Ty.uBytN ] := Ty.mkArrayOf( Blt.uBytTp );

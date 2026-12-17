@@ -51,6 +51,9 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("O3bbViews", modules)
         for name, (_, source, _) in modules.items():
             self.assertEqual(build.header(source)[0], name)
+            adapted = build.adapt(name, source)
+            self.assertEqual(build.header(adapted)[0], name)
+            self.assertTrue(build.compiler_ascii(adapted).isascii())
 
 
 if __name__ == "__main__":
