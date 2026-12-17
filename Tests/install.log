@@ -1,21 +1,29 @@
-....
+......
 ----------------------------------------------------------------------
-Ran 4 tests in 0.043s
+Ran 6 tests in 0.150s
 
 OK
-Installed linux-amd64 WAF in /tmp/tmpn43j3k9a
+Installed linux-amd64 WAF in /tmp/tmpgeh7p1zw
 Compile from this BlackBox root with:
   DevCompiler64.InitLogMarks
   DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
-Installed linux-amd64 WAF in /tmp/tmp4auscswc
+Installed linux-amd64 WAF in /tmp/tmpwiliiuc9
 Compile from this BlackBox root with:
   DevCompiler64.InitLogMarks
   DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
-Installed windows-x64 WAF in /tmp/tmpnur5q1w2
+Installed macos-arm64 WAF in /tmp/tmpzlj5wwqy
+Compile from this BlackBox root with:
+  python3 build-macos.py WORKSPACE /path/to/bbcp-command.macho
+  See README.md for native GUI and test compilation.
+Installed macos-arm64 WAF in /tmp/tmpoed77xz3
+Compile from this BlackBox root with:
+  python3 build-macos.py WORKSPACE /path/to/bbcp-command.macho
+  See README.md for native GUI and test compilation.
+Installed windows-x64 WAF in /tmp/tmp0zkq_zgz
 Compile from this BlackBox root with:
   DevCompiler64.InitLogMarks
   DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
-Installed windows-x64 WAF in /tmp/tmp8f_8rsj5
+Installed windows-x64 WAF in /tmp/tmp_0tukayk
 Compile from this BlackBox root with:
   DevCompiler64.InitLogMarks
   DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App

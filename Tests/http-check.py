@@ -9,6 +9,9 @@ root = pathlib.Path(sys.argv[1] if len(sys.argv)>1 else '.').resolve()
 with socket.socket() as check:
     check.bind(('127.0.0.1',8000))
 windows = os.name == 'nt'
+macos = sys.platform == 'darwin'
+if macos and len(sys.argv) != 3:
+    raise SystemExit('Usage (macOS): http-check.py WORKSPACE /path/to/bbcp-command.macho')
 with tempfile.TemporaryDirectory(prefix='waf-http-') as name:
     work = pathlib.Path(name)
     if windows:
@@ -16,6 +19,14 @@ with tempfile.TemporaryDirectory(prefix='waf-http-') as name:
         shutil.copytree(root,work,dirs_exist_ok=True)
         executable = work/'BlackBoxInterp.exe'
         env = dict(os.environ)
+    elif macos:
+        shutil.copytree(root,work,dirs_exist_ok=True)
+        executable = pathlib.Path(sys.argv[2]).resolve()
+        env = dict(os.environ)
+        witness = work/'O3bbHttpCheck.cp'
+        if witness.exists(): raise RuntimeError('existing O3bbHttpCheck.cp')
+        shutil.copy2(pathlib.Path(__file__).parent/'Mac/O3bbHttpCheck.cp',witness)
+        subprocess.run([str(executable),'compile-compat',witness.name],cwd=work,env=env,check=True)
     else:
         for sub in ('App','O3base','O3host','O3std','O3app','O3bb'):
             shutil.copytree(root/sub,work/sub)
@@ -23,9 +34,10 @@ with tempfile.TemporaryDirectory(prefix='waf-http-') as name:
         env = dict(os.environ, BB_STANDARD_DIR=str(root), BB_USE_DIR=str(work))
     log = work/'server.log'
     with log.open('wb') as out:
-        proc = subprocess.Popen([str(executable)],cwd=work,env=env,stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT)
+        proc = subprocess.Popen([str(executable), 'O3bbHttpCheck', 'Run'] if macos else [str(executable)],cwd=work,env=env,stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT)
         try:
-            proc.stdin.write(b'AppStartup.ServeFor(12)\n'); proc.stdin.close()
+            if not macos: proc.stdin.write(b'AppStartup.ServeFor(12)\n')
+            proc.stdin.close()
             def get(path, auth=False):
                 conn = http.client.HTTPConnection('127.0.0.1',8000,timeout=4)
                 headers = {'Connection':'close'}

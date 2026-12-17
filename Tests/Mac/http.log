@@ -1,0 +1,12 @@
+GET / -> 200, WAF start page
+GET /docs/app.css -> exact contents and UTC mtime
+GET /docs/favicon.ico -> exact contents and UTC mtime
+GET /docs/default.css -> exact contents and UTC mtime
+GET /login without credentials -> 401
+GET /login with demo credentials -> 200
+GET /menu with demo credentials -> 200
+GET /movie with demo credentials -> 200
+GET /movie/g with demo credentials -> 200
+GET /sys with demo credentials -> 200
+GET /user with demo credentials -> 200
+Timed server stopped normally

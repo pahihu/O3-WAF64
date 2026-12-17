@@ -1,0 +1,39 @@
+Compiler build and independently checked Mach-O:
+LC_MAIN mapping 0x7fde69800000
+arm64 OCF translation complete
+arm64 OCF translation complete
+LC_MAIN mapping 0x7f4457000000
+Linked Mach-O: 8328 rebases, 56 bindings, all signature hashes verified
+
+Regression witnesses (native ARM64 code under QEMU):
+LC_MAIN mapping 0x7f6c54177000
+
+  #Dev:NewSymFile  arm64 OCF translation complete
+LC_MAIN mapping 0x7f0ce92c7000
+WAF compiler limits: large frame, GC and covariant IN array OK
+LC_MAIN mapping 0x7fd841aa7000
+arm64 direct: parse or type error
+compiler diagnostic 66 at 183
+Expected rejection: WafBadArray
+LC_MAIN mapping 0x7f2f48d07000
+arm64 direct: unsupported or oversized local type
+Expected rejection: WafTooLarge
+
+WAF compile totals: 75
+Clean source rebuild including tests: 78
+LC_MAIN mapping 0x7f2df4c37000
+Host clock, nonblocking socket and close checks OK
+LC_MAIN mapping 0x7f8c1b9fc000
+ODBC SQLite round trip OK
+GET / -> 200, WAF start page
+GET /docs/app.css -> exact contents and UTC mtime
+GET /docs/favicon.ico -> exact contents and UTC mtime
+GET /docs/default.css -> exact contents and UTC mtime
+GET /login without credentials -> 401
+GET /login with demo credentials -> 200
+GET /menu with demo credentials -> 200
+GET /movie with demo credentials -> 200
+GET /movie/g with demo credentials -> 200
+GET /sys with demo credentials -> 200
+GET /user with demo credentials -> 200
+Timed server stopped normally

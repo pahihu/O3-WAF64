@@ -1,0 +1,180 @@
+From f377cbbf112ebd450a9094703c5dd694904ae2ec Mon Sep 17 00:00:00 2001
+From: OpenAI <support@openai.com>
+Date: Thu, 17 Dec 2026 10:32:11 +0100
+Subject: [PATCH] Lift ARM64 local frame limit and support covariant IN ANYPTR
+ arrays
+
+---
+ Check/DarwinArm64/NativeWafCompilerLimits.cp | 23 +++++++++++++++
+ Check/DarwinArm64/WafBadArray.cp             |  8 ++++++
+ Check/DarwinArm64/WafTooLarge.cp             |  5 ++++
+ Check/bbcp-apple-silicon-tests.md            | 15 ++++++++++
+ Dev/Arm64/CPCarm64.cp                        |  2 +-
+ Dev/Arm64/CPVarm64.cp                        | 30 +++++++++++++++-----
+ 6 files changed, 75 insertions(+), 8 deletions(-)
+ create mode 100644 Check/DarwinArm64/NativeWafCompilerLimits.cp
+ create mode 100644 Check/DarwinArm64/WafBadArray.cp
+ create mode 100644 Check/DarwinArm64/WafTooLarge.cp
+
+diff --git a/Check/DarwinArm64/NativeWafCompilerLimits.cp b/Check/DarwinArm64/NativeWafCompilerLimits.cp
+new file mode 100644
+index 0000000..5da4259
+--- /dev/null
++++ b/Check/DarwinArm64/NativeWafCompilerLimits.cp
+@@ -0,0 +1,23 @@
++MODULE NativeWafCompilerLimits;
++IMPORT Kernel, Log := DevCompilerLog;
++TYPE P = POINTER TO RECORD value: INTEGER END;
++     Q = POINTER TO RECORD other: INTEGER END;
++PROCEDURE Count(IN a: ARRAY OF ANYPTR): INTEGER;
++VAR i,n: INTEGER;
++BEGIN n := 0; FOR i := 0 TO LEN(a)-1 DO IF a[i] # NIL THEN INC(n) END END; RETURN n
++END Count;
++PROCEDURE Large(n: INTEGER);
++VAR a: ARRAY 65536 OF CHAR; b: ARRAY 65536 OF SHORTCHAR; c: ARRAY 65536 OF BYTE;
++    p: ARRAY 4 OF P; q: ARRAY 3 OF Q;
++    PROCEDURE Check;
++    BEGIN ASSERT(a[65535] = "Z"); ASSERT(b[65535] = "Y"); ASSERT(c[65535] = 37); ASSERT(p[0].value = n) END Check;
++BEGIN
++ ASSERT(a[65535] = 0X); ASSERT(b[65535] = 0X); ASSERT(c[65535] = 0);
++ ASSERT(Count(p) = 0); NEW(p[0]); NEW(p[3]); p[0].value := n;
++ NEW(q[1]); ASSERT(Count(q) = 1); ASSERT(Count(p) = 2);
++ a[65535] := "Z"; b[65535] := "Y"; c[65535] := 37;
++ Kernel.Collect; Check; ASSERT(Count(p) = 2)
++END Large;
++PROCEDURE Run*;
++BEGIN Large(42); Large(99); Log.String("WAF compiler limits: large frame, GC and covariant IN array OK"); Log.Ln END Run;
++END NativeWafCompilerLimits.
+diff --git a/Check/DarwinArm64/WafBadArray.cp b/Check/DarwinArm64/WafBadArray.cp
+new file mode 100644
+index 0000000..729c2c8
+--- /dev/null
++++ b/Check/DarwinArm64/WafBadArray.cp
+@@ -0,0 +1,8 @@
++MODULE WafBadArray;
++TYPE P = POINTER TO RECORD i: INTEGER END;
++PROCEDURE Write(VAR a: ARRAY OF ANYPTR);
++BEGIN a[0] := NIL END Write;
++PROCEDURE Run*;
++VAR a: ARRAY 2 OF P;
++BEGIN Write(a) END Run;
++END WafBadArray.
+diff --git a/Check/DarwinArm64/WafTooLarge.cp b/Check/DarwinArm64/WafTooLarge.cp
+new file mode 100644
+index 0000000..2e1e2c7
+--- /dev/null
++++ b/Check/DarwinArm64/WafTooLarge.cp
+@@ -0,0 +1,5 @@
++MODULE WafTooLarge;
++PROCEDURE Run*;
++VAR a: ARRAY 1000001 OF BYTE;
++BEGIN a[0] := 1 END Run;
++END WafTooLarge.
+diff --git a/Check/bbcp-apple-silicon-tests.md b/Check/bbcp-apple-silicon-tests.md
+index 3308524..bcdd8bf 100644
+--- a/Check/bbcp-apple-silicon-tests.md
++++ b/Check/bbcp-apple-silicon-tests.md
+@@ -871,3 +871,18 @@ compilation after a normal compilation, and exercises both a lone
+ alternate filename and a canonical/alternate pair. With both sources
+ present, the automatic list builds alternates before the canonical
+ provider and importers; explicit compile lists can choose either file.
++
++### WAF compiler limits
++
++Rebuild the ARM64 compiler and application with the updated Dev/Arm64
++sources. In an initialized, disposable BlackBox workspace, copy
++`Check/DarwinArm64/NativeWafCompilerLimits.cp` to the workspace root.
++Run (using the rebuilt native command executable):
++
++    /path/to/bbcp-command.macho compile-compat NativeWafCompilerLimits.cp
++    /path/to/bbcp-command.macho NativeWafCompilerLimits Run
++
++Expected: `WAF compiler limits: large frame, GC and covariant IN array OK`.
++The witness exercises three 65536-element local arrays (over 256 KiB),
++nested access, zero initialization, two typed pointer arrays passed to
++IN ARRAY OF ANYPTR, and live local pointers across Kernel.Collect.
+diff --git a/Dev/Arm64/CPCarm64.cp b/Dev/Arm64/CPCarm64.cp
+index a9cf7ec..8bf3bc3 100644
+--- a/Dev/Arm64/CPCarm64.cp
++++ b/Dev/Arm64/CPCarm64.cp
+@@ -7,7 +7,7 @@ MODULE DevCPCarm64;
+ 	IMPORT L := DevCPLarm64;
+ 
+ 	CONST
+-		maxFrame = 262144;
++		maxFrame = 1048576;
+ 		branch26 = 0; link26 = 1; cond19 = 2; zero19 = 3; nonzero19 = 4;
+ 		relCall26* = 1; relJump26* = 2; relPage21* = 3; relLow12* = 4;
+ 		argGpr* = 0; argFpr* = 1; argStack* = 2;
+diff --git a/Dev/Arm64/CPVarm64.cp b/Dev/Arm64/CPVarm64.cp
+index 33f344f..06e3844 100644
+--- a/Dev/Arm64/CPVarm64.cp
++++ b/Dev/Arm64/CPVarm64.cp
+@@ -26,7 +26,7 @@ MODULE DevCPVarm64;
+         (* Existing LP64 symbol-file/frontend dialect, not the OCF processor.
+            The writer always emits processor 13. *)
+         lp64Symbols = 12;
+-		maxArgs = 32; maxValues = 64; maxRoots = 65536; maxObjectGlobals = 1000000H;
++		maxArgs = 32; maxValues = 64; maxLocals = 1000000; maxRoots = 65536; maxObjectGlobals = 1000000H;
+ 		union = 7; interface = 10;
+ 
+ 	TYPE
+@@ -923,7 +923,10 @@ MODULE DevCPVarm64;
+                     IF (at # rt) & ~((at # NIL) & Integral(at) & Integral(rt) & (at.form = rt.form) & (Bytes(at) = Bytes(rt))) &
+                         ~((at # NIL) & (at.form = T.Pointer) & (rt.form = T.Pointer) &
+                            (at.sysflag = rt.sysflag) & (at.untagged = rt.untagged) &
+-                           Scalar(at) & Scalar(rt) & T.EqualType(at,rt)) THEN
++                           Scalar(at) & Scalar(rt) & T.EqualType(at,rt)) &
++                        ~((at # NIL) & (formal.mode = varPar) & (formal.vis = inPar) &
++                           (rt = T.anyptrtyp) & (at.form = T.Pointer) &
++                           Scalar(at) & Scalar(rt) & T.Extends(at,rt)) THEN
+                         StdLog.String("open array formal "); StdLog.String(LONG(formal.name^));
+                         StdLog.String(" actual form "); StdLog.Int(arg.typ.form);
+                         StdLog.String(" class "); StdLog.Int(arg.class); StdLog.String(" subcl "); StdLog.Int(arg.subcl);
+@@ -1799,7 +1802,7 @@ MODULE DevCPVarm64;
+ 		IF o.mode IN {var,varPar} THEN
+ 			IF OpenView(o.typ) THEN size := (8+4*(o.typ.n+1)+7) DIV 8*8
+ 			ELSIF RecordParameter(o) THEN size := 16 ELSE size := Layout(o.typ) END;
+-			IF ~(Storage(o.typ) OR OpenView(o.typ)) OR (size < 0) OR (size > 250000-locals) THEN Error("unsupported or oversized local type")
++			IF ~(Storage(o.typ) OR OpenView(o.typ)) OR (size < 0) OR (size > maxLocals-locals) THEN Error("unsupported or oversized local type")
+ 			ELSE o.adr := locals;
+ 				IF OpenView(o.typ) OR RecordParameter(o) THEN INC(locals,size)
+ 				ELSIF o.mode = varPar THEN INC(locals,8)
+@@ -1946,7 +1949,7 @@ MODULE DevCPVarm64;
+ 		info := procs;
+ 		WHILE (info # NIL) & ~failed DO
+ 			locals := 8; Scope(info.node.obj.scope.right); info.localBytes := locals;
+-			IF locals > 250000 THEN Error("local storage exceeds standalone frame") END;
++			IF locals > maxLocals THEN Error("local storage exceeds standalone frame") END;
+ 			info := info.next
+ 		END;
+ 		IF failed THEN RETURN END;
+@@ -1982,9 +1985,22 @@ MODULE DevCPVarm64;
+ 		WHILE (info # NIL) & ~failed DO
+ 			p := info.node.obj; level := p.mnolev+1; locals := info.localBytes;
+ 			info.codeOffset := C.Position(code); C.Bind(code,p.adr); C.BeginAllocator(code,locals,maxValues,alloc);
+-			i := 0;
+-			WHILE i < locals DO
+-				C.Memory(code,FALSE,FALSE,8,L.zr,L.fp,C.LocalOffset(alloc,i),16); INC(i,8)
++			IF locals <= 256 THEN
++				i := 0;
++				WHILE i < locals DO
++					C.Memory(code,FALSE,FALSE,8,L.zr,L.fp,C.LocalOffset(alloc,i),16); INC(i,8)
++				END
++			ELSE
++				(* Clear local homes before copying arguments. x16 and x17
++				   are scratch registers, not incoming argument registers. *)
++				C.LoadConstant(code,64,16,C.LocalOffset(alloc,0));
++				C.Emit(code,L.AddExtended(FALSE,FALSE,16,L.fp,16));
++				C.LoadConstant(code,64,17,locals DIV 8);
++				i := C.NewLabel(code); C.Bind(code,i);
++				C.Emit(code,L.LoadStore(FALSE,FALSE,8,L.zr,16,0));
++				C.Emit(code,L.AddSubImm(L.w64,FALSE,FALSE,16,16,8,0));
++				C.Emit(code,L.AddSubImm(L.w64,TRUE,FALSE,17,17,1,0));
++				C.JumpZero(code,L.w64,17,i,TRUE)
+ 			END;
+ 			IF p.mnolev > 0 THEN C.Memory(code,FALSE,FALSE,8,8,L.fp,C.LocalOffset(alloc,0),16) END;
+ 			C.InitArgs(a,TRUE); f := p.link;
+-- 
+2.56.1
+
