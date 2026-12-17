@@ -22,3 +22,7 @@
 - Do not depend on JVM finalization to retire static response file handles.
   Explicitly close writable files and listeners; keep anonymous blobs in
   the original memory-file factory until runtime lifetime support exists.
+- Generate reflection metadata from GPCP exported symbols via jvm_meta.py;
+  preserve CP field visibility and types rather than infer them from Java
+  primitive or array types. Keep bbmeta.properties on the runtime classpath.
+  Run ReflectSmoke and AppReflectionSmoke with the existing HTTP tests.

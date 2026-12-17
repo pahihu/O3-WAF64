@@ -42,6 +42,33 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.adapt("O3baseStrings", "unexpected change")
 
+    def test_reflection_metadata(self):
+        import jvm_meta
+        props = {}
+        jvm_meta.parse("Demo", """MODULE Demo;
+
+TYPE
+
+  Base* = POINTER TO ABSTRACT RECORD
+            flags* : SET;
+            locked- : INTEGER;
+          END;
+
+  Child* = POINTER TO RECORD (Base)
+             a* : $T1;
+           END;
+
+  $T1* = ARRAY 2 OF ARRAY 3 OF CHAR;
+
+END Demo.
+""", props, {"CP.Demo.Demo_Base", "CP.Demo.Demo_Child"})
+        self.assertEqual(props["F.Demo.Base.flags"], "SET")
+        self.assertEqual(props["V.Demo.Base.locked"], "1")
+        self.assertEqual(props["B.Demo.Child"], "Demo.Base")
+        self.assertNotIn("N.Demo.Base", props)
+        self.assertEqual(props["N.Demo.Child"], "CP.Demo.Demo_Child")
+        self.assertEqual(props["E.Demo.$T1$element"], "CHAR")
+
     def test_real_sources(self):
         modules = build.inventory()
         self.assertIn("O3baseConst", modules)

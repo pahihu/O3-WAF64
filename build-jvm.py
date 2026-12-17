@@ -199,6 +199,11 @@ def prepare_compiler(gpcp, output, env):
         if name == "JavaUtil":
             source = replace_one(source, b"boxTp[ Ty.anyPtr ] := NIL;",
                                  b"boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );", name)
+            # A local activation record has its concrete XHR subtype, not
+            # the static-link base class, across array-allocation frames.
+            nl = b"\r\n" if b"\r\n" in source else b"\n"
+            source = replace_one(source, b"jf.AloadLocal( pTp.argN, xhrPtr );" + nl,
+                                 b"jf.AloadLocal( pTp.argN, scp.xhrType );" + nl, name)
         else:
             # Base-type ANYPTR/ANYREC are JVM references, not TOP slots.
             # Preserve the source's native line-ending convention.
@@ -252,7 +257,7 @@ def compile_stage(modules, output, gpcp, stage):
         compiler = prepare_compiler(gpcp, output, env)
         tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke", "HostNetSmoke", "HostFilesSmoke"))
     if stage == "shared":
-        tests.append("ServerSmoke")
+        tests.extend(("ServerSmoke", "ReflectSmoke", "AppReflectionSmoke"))
     for test_name in tests:
         test = ROOT / "Tests" / "JVM" / (test_name + ".cp")
         source = test.read_text(encoding="ascii")
@@ -263,7 +268,7 @@ def compile_stage(modules, output, gpcp, stage):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
     compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM", "java_lang", "java_util", "java_io", "java_net",
-        "java_nio", "java_nio_channels", "java_nio_channels_spi", "java_security", "ProgArgs"))
+        "java_lang_reflect", "java_nio", "java_nio_channels", "java_nio_channels_spi", "java_security", "ProgArgs"))
     (output / "compile-order.txt").write_text(
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
@@ -279,6 +284,9 @@ def compile_stage(modules, output, gpcp, stage):
             if listing.exists():
                 print(listing.read_text(errors="replace"), file=sys.stderr)
             raise RuntimeError("GPCP failed: " + module)
+    if stage in ("base", "shared"):
+        from jvm_meta import generate
+        generate(work, gpcp, env, compile_order)
     classpath = os.pathsep.join(map(str, (work, gpcp / "libs")))
     for name in tests:
         cmd = ["java", "-Djava.awt.headless=true", "-Duser.timezone=Asia/Kolkata", "-cp", classpath,
@@ -300,7 +308,9 @@ def compile_stage(modules, output, gpcp, stage):
                   "AnyPtrSmoke": "GPCP ANYPTR boxing OK",
                   "HostUtilSmoke": "O3 JVM host utilities OK",
                   "HostNetSmoke": "O3 JVM nonblocking sockets OK",
-                  "HostFilesSmoke": "O3 JVM random access files OK"}[name]
+                  "HostFilesSmoke": "O3 JVM random access files OK",
+                  "ReflectSmoke": "O3 JVM reflection OK",
+                  "AppReflectionSmoke": "O3 JVM original application reflection OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
 

@@ -14,7 +14,8 @@ The output directory must be new (choose another path for a repeated run).
   filesystem adapters, and run their smoke tests.
 - `--stage shared`: compile all shared O3base, O3host, O3std and O3app
   modules plus AppMovies and the current JVM adapters. Run all smoke
-  tests and start/stop a real loopback HTTP server through ServerSmoke.
+  tests, reflect on records and initialize the original movie/user modules,
+  and start/stop a real loopback HTTP server through ServerSmoke.
 
 GPCP's byte-oriented scanner does not decode UTF-8. Compilation inputs are
 ASCII, with non-ASCII string contents represented by the compiler's existing
@@ -42,6 +43,13 @@ the movie application or external web service. All execution is headless.
 GPCP has no module CLOSE section; O3bbStartup.Shutdown calls
 O3bbWebServer.ActionStop, which calls O3stdLog.LogfileStop explicitly.
 
-Remaining: reflection, reusable BlackBoxJVM foundation, original
-configuration/startup, AppMovies runtime, persistence and authentication
-verification. Do not expose this test server to untrusted clients.
+- ReflectSmoke: inherited exported fields, read-only and hidden fields,
+  SET including bit 31, scalar writes, character arrays, nested arrays
+  and records, named pointer construction, and ClearFields.
+- AppReflectionSmoke: initializes original O3stdWebUser and AppMovies after
+  host startup, creates registered Movie and User objects, checks actual
+  allocated movie fields and qualified type names.
+
+Remaining: static module reflection for configuration, original
+configuration/startup, browser-visible AppMovies, persistence and
+authentication verification. Do not expose this test server to untrusted clients.

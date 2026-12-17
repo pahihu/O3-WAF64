@@ -1,6 +1,6 @@
 # GPCP compiler fixes required by WAF
 
-Both patches apply to pahihu/gpcp-JVM at
+These patches apply to pahihu/gpcp-JVM at
 715a6cca39b6f7738108172a09eb84bfd7c70e42:
 
 * `gpcp-anyptr-box.patch`: the Java emitter must allocate an array box
@@ -10,6 +10,12 @@ Both patches apply to pahihu/gpcp-JVM at
   java.lang.Object references in the ASM verification frames, not TOP.
   Without it, a local ANYPTR used across a conditional branch produces a
   VerifyError when the JVM loads a servlet.
+
+* `gpcp-xhr-frames.patch`: when loading a captured local in its own
+  activation record, retain the concrete XHR subtype in verification
+  frames. Array allocation can introduce a frame while that receiver
+  remains on the stack. Without this fix, O3stdWebUser.Role.Fields fails
+  verification. AppReflectionSmoke exercises the original procedure.
 
 The WAF build recompiles JavaUtil, AsmHelpers and AsmFrames and assembles
 a private compiler JAR in the build output; the checkout is not modified.
@@ -22,5 +28,6 @@ if it has already been applied):
 
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-box.patch
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-frames.patch
+    git apply /path/to/O3-WAF64/CompilerPatches/gpcp-xhr-frames.patch
 
 Rebuild the JVM compiler after applying the patches.

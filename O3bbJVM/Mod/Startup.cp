@@ -18,10 +18,10 @@
 *)
 
 MODULE O3bbStartup;
-(* Explicit headless host initialization. Reflective Config/ConfigStd and
-   the original AppStartup are added once the reflection layer is ported. *)
+(* Explicit headless host initialization. Config/ConfigStd and
+   the original AppStartup are added once configuration is ported. *)
 IMPORT HFiles := O3hostFiles, HNet := O3hostNet, HUtil := O3hostUtil,
-  Log := O3baseLog, O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer;
+  Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect, O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer;
 CONST copyright* = O3bbHostUtil.copyright; license* = O3bbHostUtil.license;
 VAR initialized-: BOOLEAN;
 
@@ -29,6 +29,7 @@ PROCEDURE InitHosts*;
 BEGIN
   IF ~initialized THEN
     HFiles.Set(O3bbHostFiles.New());
+    HReflect.Set(O3bbHostReflect.New());
     (* Keep O3baseFiles.memFactory for anonymous framework blobs while
        JVM finalization of temporary disk files is not implemented. *)
     HNet.Set(O3bbHostNet.New());
