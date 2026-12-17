@@ -239,7 +239,7 @@ def compile_stage(modules, output, gpcp, stage):
     tests = ["FoundationSmoke"]
     if stage in ("base", "shared"):
         compiler = prepare_compiler(gpcp, output, env)
-        tests.extend(("WebBaseSmoke", "AnyPtrSmoke"))
+        tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke"))
     for test_name in tests:
         test = ROOT / "Tests" / "JVM" / (test_name + ".cp")
         source = test.read_text(encoding="ascii")
@@ -249,7 +249,7 @@ def compile_stage(modules, output, gpcp, stage):
     if stage in ("base", "shared"):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
-    compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM"))
+    compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM", "java_lang", "java_util", "java_io"))
     (output / "compile-order.txt").write_text(
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
@@ -267,15 +267,20 @@ def compile_stage(modules, output, gpcp, stage):
             raise RuntimeError("GPCP failed: " + module)
     classpath = os.pathsep.join(map(str, (work, gpcp / "libs")))
     for name in tests:
-        cmd = ["java", "-Djava.awt.headless=true", "-cp", classpath,
+        cmd = ["java", "-Djava.awt.headless=true", "-Duser.timezone=Asia/Kolkata", "-cp", classpath,
                "CP." + name + "." + name]
         result = subprocess.run(cmd, cwd=work, env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True)
         print(result.stdout, end="")
+        print(result.stderr, end="", file=sys.stderr)
+        if name == "HostUtilSmoke":
+            if "JVM stderr OK" not in result.stderr or "JVM stderr OK" in result.stdout:
+                raise RuntimeError("HostUtilSmoke stderr routing failed")
         marker = {"FoundationSmoke": "O3 JVM foundation OK",
                   "WebBaseSmoke": "O3 JVM web base OK",
-                  "AnyPtrSmoke": "GPCP ANYPTR boxing OK"}[name]
+                  "AnyPtrSmoke": "GPCP ANYPTR boxing OK",
+                  "HostUtilSmoke": "O3 JVM host utilities OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
 

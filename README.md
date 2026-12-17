@@ -32,6 +32,17 @@ the two native library interfaces are symbol-only); its compiled Code/Sym
 files must not be mixed with the other target. ODC source files are the
 authoritative compiler inputs; CP mirrors are for review.
 
+## Headless JVM target (in progress)
+
+The fourth overlay, `O3bbJVM`, uses GPCP's JVM backend and the original
+framework modules without a native BlackBox installation. `BlackBoxJVM`
+is reserved for reusable headless compatibility services.
+
+See [Tests/JVM/README.md](Tests/JVM/README.md) for the automated source
+extraction, compilation and smoke tests. The framework and movie demo
+servlet compile; host networking, files, reflection and server startup
+are still pending. Native target instructions below are unchanged.
+
 ## Installation
 
 Use separate BBCP native installations, one per OS, built from the bbcp

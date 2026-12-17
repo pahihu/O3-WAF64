@@ -12,3 +12,6 @@
   fresh build directory. Accumulate automated tests, checking compiler output
   and runtime assertions; test Java 8, 11 and 17.
 - Do not claim HTTP startup or platform support until end-to-end tests pass.
+- The JVM launcher must invoke O3stdLog.LogfileStop explicitly at shutdown;
+  GPCP has no module CLOSE section. The JVM compiler patch is isolated in
+  CompilerPatches; do not mutate the supplied compiler checkout.

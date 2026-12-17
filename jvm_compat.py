@@ -138,6 +138,55 @@ def adapt(module, source):
         source = checked(source, "keys := {};\n\t\tIF (u.om.pm", "keys := {}; sa := NIL;\n\t\tIF (u.om.pm", module)
         source = checked(source, "keys := {}; data := NIL;", "keys := {}; data := NIL; user := NIL;", module)
         source = checked(source, 'Sets.StrToArr(str,";",arr);', 'arr := NIL; Sets.StrToArr(str,";",arr);', module)
+    if module == "AppMovies":
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseTypes, O3baseWebHttp, O3hostSqlDb,\n", module)
+        source = checked(source, "Servlet = POINTER TO LIMITED RECORD", "Servlet* = POINTER TO LIMITED RECORD", module)
+        source = checked(source, "(s : Servlet) Info (", "(s : Servlet) Info* (", module)
+        source = checked(source, "(s : Servlet) Do (", "(s : Servlet) Do* (", module)
+        source = checked(source, "THEN sr.Read(0,obj); sr.Clear; RETURN obj(Genre)", "THEN obj := NIL; sr.Read(0,obj); sr.Clear; RETURN obj(Genre)", module)
+    if module == "O3appDocs":
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseTypes, O3hostSqlDb,\n", module)
+        source = checked(source, "FOR i := 0 TO sr.Len() - 1 DO sr.Read(i,obj);", "obj := NIL; FOR i := 0 TO sr.Len() - 1 DO sr.Read(i,obj);", module)
+    if module == "O3appPivots":
+        source = checked(source, "VAR i : INTEGER;\n\tBEGIN\n\t\tASSERT(level >= 0,20);", "VAR i, count : INTEGER;\n\tBEGIN\n\t\tASSERT(level >= 0,20);", module)
+        source = checked(source, "IF LEN(la.sub) - Types.ArrCountNil(la.sub) > 1 THEN", "count := 0; FOR i := 0 TO LEN(la.sub)-1 DO IF la.sub[i] # NIL THEN INC(count) END END;\n\t\t\t\t\tIF count > 1 THEN", module)
+        source = checked(source, 'td.string.val + " / " + top[i].label', 'td.string.val$ + " / " + top[i].label', module)
+        source = checked(source, "IF side # NIL THEN NEW(sarr,LEN(side)) END;", "sarr := NIL; tarr := NIL; IF side # NIL THEN NEW(sarr,LEN(side)) END;", module)
+    if module == "O3stdLog":
+        # GPCP has no module CLOSE section. The JVM launcher must call
+        # the already exported LogfileStop explicitly at shutdown.
+        source = checked(source, "CLOSE\n\tLogfileStop\nEND O3stdLog.", "END O3stdLog.", module)
+        source = checked(source, "IF o.list = NIL THEN NEW(mn);", "mn := NIL; IF o.list = NIL THEN NEW(mn);", module)
+    if module == "O3stdWebServlets":
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseWebUtil,\n", module)
+        # Named pointer types preserve read-only pointer fields with mutable
+        # referents, which GPCP rejects for an inline anonymous record.
+        import re
+        for field, name in (("info", "InfoContainer"), ("mt", "MaintenanceContainer"), ("log", "LogContainer")):
+            pattern = r"\t" + field + r"- : POINTER TO RECORD \(SWe.Container\)[^\n]*\n.*?\n\t\tEND;"
+            matches = list(re.finditer(pattern, source, flags=re.S))
+            if len(matches) != 1:
+                raise ValueError(module + ": compatibility source changed: " + field)
+            original = matches[0].group()
+            declaration = original.replace(field + "- :", name + "* =", 1)
+            source = checked(source, original, "\t\t" + field + "- : " + name + ";", module)
+            source = checked(source, "TYPE\n", "TYPE\n" + declaration + "\n", module)
+        for idx in ("1", "2", "i"):
+            old = " + m.param[" + idx + "]"
+            if source.count(old) != (2 if idx == "i" else 1):
+                raise ValueError(module + ": compatibility source changed")
+            source = source.replace(old, old + "$")
+        source = checked(source, "IF s.h.nav # NIL THEN navSkip :=", "navSkip := FALSE; IF s.h.nav # NIL THEN navSkip :=", module)
+    if module == "O3stdWebSql":
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseWebHttp, O3baseWebUtil,\n", module)
+        original = "\t\tb- : POINTER TO RECORD (SWe.Container)\n\t\t\tquery* : We3.Text;\n\t\t\texec* : We2.Submit;\n\t\t\ttab* : Table;\n\t\tEND"
+        declaration = original.replace("b- :", "BrowserContainer* =", 1) + ";"
+        source = checked(source, original, "\t\tb- : BrowserContainer", module)
+        source = checked(source, "\tServlet* = POINTER", declaration + "\n\tServlet* = POINTER", module)
+        source = checked(source, " + m.param[2]);", " + m.param[2]$);", module)
+        if source.count(" + arr[i]") != 2:
+            raise ValueError(module + ": compatibility source changed")
+        source = source.replace(" + arr[i]", " + arr[i]$")
     return source
 
 
