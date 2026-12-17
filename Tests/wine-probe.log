@@ -1,0 +1,4 @@
+wine: created the configuration directory '/workspace/scratch/f31a81014a3a/wineprefix'
+double free or corruption (out)
+/bin/bash: line 1:    19 Done                    printf "StdLog.String('Windows runtime OK')\nKernel.Quit(0)\n"
+        20 Aborted                 | timeout 30 env WINEPREFIX="$OLDPWD/wineprefix" WINELOADER="$W/usr/lib/wine/wine64" WINESERVER="$W/usr/lib/wine/wineserver64" WINEDLLPATH="$W/usr/lib/x86_64-linux-gnu/wine" WINEDEBUG=-all "$W/usr/lib/wine/wine64" BlackBoxInterp.exe

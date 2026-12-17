@@ -1,1 +1,1 @@
-See README-Linux-AMD64.md for installation, execution and verification on BlackBox Linux AMD64.
+See README.md for the unified Linux AMD64 / Windows x64 distribution.

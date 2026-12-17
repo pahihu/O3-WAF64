@@ -1,0 +1,15 @@
+GET / -> 200, WAF start page
+GET /docs/app.css -> 200, exact bytes and UTC modification time
+GET /docs/favicon.ico -> 200, exact bytes and UTC modification time
+GET /docs/default.css -> 200, exact bytes and UTC modification time
+GET /login without credentials -> 401
+GET /login with demo credentials -> 200
+GET /menu with demo credentials -> 200
+GET /movie with demo credentials -> 200
+GET /movie/g with demo credentials -> 200
+GET /sys with demo credentials -> 200
+GET /user with demo credentials -> 200
+Native HTTP integration checks OK
+Timed server stopped normally
+WebServer started on 127.0.0.1:8000
+WebServer stopped

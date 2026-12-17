@@ -1,0 +1,21 @@
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.043s
+
+OK
+Installed linux-amd64 WAF in /tmp/tmpn43j3k9a
+Compile from this BlackBox root with:
+  DevCompiler64.InitLogMarks
+  DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
+Installed linux-amd64 WAF in /tmp/tmp4auscswc
+Compile from this BlackBox root with:
+  DevCompiler64.InitLogMarks
+  DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
+Installed windows-x64 WAF in /tmp/tmpnur5q1w2
+Compile from this BlackBox root with:
+  DevCompiler64.InitLogMarks
+  DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App
+Installed windows-x64 WAF in /tmp/tmp8f_8rsj5
+Compile from this BlackBox root with:
+  DevCompiler64.InitLogMarks
+  DevCompiler64.CompileSubs O3base O3host O3std O3app O3bb App

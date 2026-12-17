@@ -1,0 +1,150 @@
+compiling "O3baseConst"
+  new symbol file   4   0
+compiling "O3baseSort"
+  new symbol file   772   0
+compiling "O3baseTypes"
+  new symbol file   4128   8
+compiling "O3baseLists"
+  new symbol file   4912   0
+compiling "O3baseRiders"
+  new symbol file   1352   0
+compiling "O3baseBuffers"
+  new symbol file   980   0
+compiling "O3baseCrypt"
+  new symbol file   2468   0
+compiling "O3baseLog"
+  new symbol file   2040   8
+compiling "O3baseStrings"
+  new symbol file   12404   1060
+compiling "O3baseSets"
+  new symbol file   9760   0
+compiling "O3baseMappers"
+  new symbol file   2392   0
+compiling "O3baseTests"
+  new symbol file   524   8
+compiling "O3baseLocale"
+  new symbol file   7376   0
+compiling "O3baseDates"
+  new symbol file   12324   56
+compiling "O3baseFiles"
+  new symbol file   2024   16
+compiling "O3baseMaps"
+  new symbol file   672   0
+compiling "O3baseMath"
+  new symbol file   6528   16
+compiling "O3baseObservers"
+  new symbol file   1836   0
+compiling "O3baseTrees"
+  new symbol file   1436   16
+compiling "O3baseObjects"
+  new symbol file   20588   16
+compiling "O3baseObjects2"
+  new symbol file   16604   0
+compiling "O3baseObjects3"
+  new symbol file   4916   0
+compiling "O3baseTexts"
+  new symbol file   3632   8
+compiling "O3baseScanners"
+  new symbol file   4456   0
+compiling "O3baseStrings2"
+  new symbol file   3776   0
+compiling "O3baseWebHttp"
+  new symbol file   41572   4
+compiling "O3baseWebUtil"
+  new symbol file   2524   16
+compiling "O3baseWebElements"
+  new symbol file   16596   4
+compiling "O3baseWebElements2"
+  new symbol file   44844   8
+compiling "O3baseWebElements3"
+  new symbol file   42732   8
+compiling "O3baseWebElements4"
+  new symbol file   27772   8
+compiling "O3baseWebServlets"
+  new symbol file   1364   0
+compiling "O3baseWebObj"
+  new symbol file   29384   0
+compiling "O3hostFiles"
+  new symbol file   1028   8
+compiling "O3hostNet"
+  new symbol file   48   8
+compiling "O3hostReflect"
+  new symbol file   996   8
+compiling "O3hostSqlDb"
+  new symbol file   1740   8
+compiling "O3hostUtil"
+  new symbol file   936   24
+compiling "O3stdFiles"
+  new symbol file   1924   0
+compiling "O3stdLog"
+  new symbol file   3252   8
+compiling "O3stdObjects"
+  new symbol file   15880   8
+compiling "O3stdSqlDb"
+  new symbol file   6336   0
+compiling "O3stdSqlObj"
+  new symbol file   23580   0
+compiling "O3stdObjects2"
+  new symbol file   7288   0
+compiling "O3stdSqlMysql"
+  new symbol file   888   0
+compiling "O3stdWebUtil"
+  new symbol file   2120   512
+compiling "O3stdWebDispatcher"
+  new symbol file   2600   0
+compiling "O3stdWebServer"
+  new symbol file   11260   0
+compiling "O3stdWebElements"
+  new symbol file   4740   0
+compiling "O3stdWebServlets"
+  new symbol file   13232   8
+compiling "O3stdWebSql"
+  new symbol file   7124   8
+compiling "O3stdWebUser"
+  new symbol file   43160   32
+compiling "O3appDocs"
+  new symbol file   7884   8
+compiling "O3appPivots"
+  new symbol file   13444   0
+compiling "O3bbConfig"
+  new symbol file   96   4
+compiling "O3bbDev"
+  new symbol file   2860   20
+compiling "O3bbHostFiles"
+  new symbol file   3160   0
+compiling "O3bbPosix"
+  new symbol file   4   0
+compiling "O3bbHostNet"
+  new symbol file   3032   0
+compiling "O3bbHostReflect"
+  new symbol file   3332   0
+compiling "O3bbOdbc"
+  new symbol file   4   0
+compiling "O3bbHostSqlDbOdbc"
+  new symbol file   15888   4
+compiling "O3bbHostUtil"
+  new symbol file   580   0
+compiling "O3bbMeta"
+  new symbol file   1604   0
+compiling "O3bbPlatform"
+  new symbol file   104   0
+compiling "O3bbPrint"
+  new symbol file   1168   0
+compiling "O3bbStartup"
+  new symbol file   2924   4
+compiling "O3bbText"
+  new symbol file   1048   0
+compiling "O3bbViews"
+  new symbol file   4484   0
+compiling "O3bbWebClient"
+  new symbol file   1040   8
+compiling "O3bbWebDispatcher"
+  new symbol file   1208   76
+compiling "O3bbWebServer"
+  new symbol file   1520   80
+compiling "O3bbWebSniffer"
+  new symbol file   4088   32
+compiling "AppMovies"
+  new symbol file   12676   8
+compiling "AppStartup"
+  new symbol file   1296   76

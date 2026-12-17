@@ -1,0 +1,22 @@
+compiling "O3bbConfig"   96   4
+compiling "O3bbDev"   2860   20
+compiling "O3bbHostFiles"   3160   0
+compiling "O3bbPosix"   4   0
+compiling "O3bbHostNet"   3032   0
+compiling "O3bbHostReflect"   3332   0
+compiling "O3bbHostUtil"   580   0
+compiling "O3bbMeta"   1604   0
+compiling "O3bbStartup"   2924   4
+compiling "O3bbPlatform"   104   0
+compiling "O3bbHostCheck"
+  new symbol file   820   0
+compiling "O3bbOdbc"   4   0
+compiling "O3bbHostSqlDbOdbc"   15888   4
+compiling "O3bbPrint"   1168   0
+compiling "O3bbText"   1048   0
+compiling "O3bbViews"   4484   0
+compiling "O3bbWebClient"   1040   8
+compiling "O3bbWebDispatcher"   1208   76
+compiling "O3bbWebServer"   1520   80
+compiling "O3bbWebSniffer"   4088   32
+Host clock, nonblocking socket and close checks OK
