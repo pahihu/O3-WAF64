@@ -179,34 +179,45 @@ def stage_sources(modules, output):
 
 
 def prepare_compiler(gpcp, output, env):
-    """Build the narrowly scoped ANYPTR boxing fix without changing GPCP."""
+    """Build the ANYPTR boxing and verification-frame fixes without changing GPCP."""
     compiler = gpcp / "jars" / "gpcp.jar"
     srcdir = gpcp / "sources" / "gpcp"
-    source = (srcdir / "JavaUtil.cp").read_bytes()
-    old = b"boxTp[ Ty.anyPtr ] := NIL;"
-    new = b"boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );"
-    if source.count(new) == 1 and old not in source:
-        # A compiler checkout with the fix already in its source still needs
-        # JavaUtil rebuilt, since its bundled jar may predate the fix.
-        pass
-    elif source.count(old) == 1:
-        source = source.replace(old, new)
-    else:
-        raise ValueError("GPCP JavaUtil source changed; review compiler patch")
     patchdir = output / "compiler"
     patchdir.mkdir()
-    (patchdir / "JavaUtil.cp").write_bytes(source)
     classdir = patchdir / "classes"
     classdir.mkdir()
-    syms = os.pathsep.join(map(str, (srcdir, gpcp / "symfiles",
+    syms = os.pathsep.join(map(str, (patchdir, srcdir, gpcp / "symfiles",
                                     gpcp / "symfiles" / "JvmSystem")))
-    subprocess.run(["java", "-Djava.awt.headless=true", "-DCPSYM=" + syms,
-                    "-jar", str(compiler), "-clsdir:" + str(classdir),
-                    "JavaUtil.cp"], cwd=patchdir, env=env, check=True)
+    def replace_one(source, old, new, name):
+        if source.count(new) == 1 and old not in source:
+            return source
+        if source.count(old) != 1:
+            raise ValueError("GPCP " + name + " source changed; review compiler patch")
+        return source.replace(old, new)
+    for name in ("JavaUtil", "AsmHelpers", "AsmFrames"):
+        source = (srcdir / (name + ".cp")).read_bytes()
+        if name == "JavaUtil":
+            source = replace_one(source, b"boxTp[ Ty.anyPtr ] := NIL;",
+                                 b"boxTp[ Ty.anyPtr ] := Ty.mkArrayOf( Blt.anyPtr );", name)
+        else:
+            # Base-type ANYPTR/ANYREC are JVM references, not TOP slots.
+            # Preserve the source's native line-ending convention.
+            nl = b"\r\n" if b"\r\n" in source else b"\n"
+            for lhs in (("elem.dclTp", "newFE.dclTp") if name == "AsmFrames" else ("rslt",)):
+                old = b"| Ty.anyRec .. Ty.sStrN :" + nl + b"          " + lhs.encode() + b" := ASM.Opcodes.TOP;"
+                new = (b"| Ty.anyRec, Ty.anyPtr :" + nl + b"          " + lhs.encode()
+                       + b" := MKSTR( type.xName^ );" + nl + b"      | Ty.strN, Ty.sStrN :"
+                       + nl + b"          " + lhs.encode() + b" := ASM.Opcodes.TOP;")
+                source = replace_one(source, old, new, name)
+        (patchdir / (name + ".cp")).write_bytes(source)
+        subprocess.run(["java", "-Djava.awt.headless=true", "-DCPSYM=" + syms,
+                        "-jar", str(compiler), "-clsdir:" + str(classdir),
+                        name + ".cp"], cwd=patchdir, env=env, check=True)
     classes = {p.relative_to(classdir).as_posix(): p
                for p in classdir.rglob("*.class")}
-    if "CP/JavaUtil/JavaUtil.class" not in classes:
-        raise RuntimeError("JavaUtil compiler patch did not emit classes")
+    for name in ("JavaUtil", "AsmHelpers", "AsmFrames"):
+        if f"CP/{name}/{name}.class" not in classes:
+            raise RuntimeError(name + " compiler patch did not emit classes")
     jar = patchdir / "gpcp.jar"
     with zipfile.ZipFile(compiler) as original, zipfile.ZipFile(jar, "w") as out:
         for entry in original.infolist():
@@ -239,7 +250,9 @@ def compile_stage(modules, output, gpcp, stage):
     tests = ["FoundationSmoke"]
     if stage in ("base", "shared"):
         compiler = prepare_compiler(gpcp, output, env)
-        tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke"))
+        tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke", "HostNetSmoke", "HostFilesSmoke"))
+    if stage == "shared":
+        tests.append("ServerSmoke")
     for test_name in tests:
         test = ROOT / "Tests" / "JVM" / (test_name + ".cp")
         source = test.read_text(encoding="ascii")
@@ -249,7 +262,8 @@ def compile_stage(modules, output, gpcp, stage):
     if stage in ("base", "shared"):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
-    compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM", "java_lang", "java_util", "java_io"))
+    compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM", "java_lang", "java_util", "java_io", "java_net",
+        "java_nio", "java_nio_channels", "java_nio_channels_spi", "java_security", "ProgArgs"))
     (output / "compile-order.txt").write_text(
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
@@ -269,9 +283,13 @@ def compile_stage(modules, output, gpcp, stage):
     for name in tests:
         cmd = ["java", "-Djava.awt.headless=true", "-Duser.timezone=Asia/Kolkata", "-cp", classpath,
                "CP." + name + "." + name]
+        if name == "ServerSmoke":
+            from jvm_http_test import run_http
+            run_http(cmd, work, env)
+            continue
         result = subprocess.run(cmd, cwd=work, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True)
+                                text=True, timeout=30)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
         if name == "HostUtilSmoke":
@@ -280,7 +298,9 @@ def compile_stage(modules, output, gpcp, stage):
         marker = {"FoundationSmoke": "O3 JVM foundation OK",
                   "WebBaseSmoke": "O3 JVM web base OK",
                   "AnyPtrSmoke": "GPCP ANYPTR boxing OK",
-                  "HostUtilSmoke": "O3 JVM host utilities OK"}[name]
+                  "HostUtilSmoke": "O3 JVM host utilities OK",
+                  "HostNetSmoke": "O3 JVM nonblocking sockets OK",
+                  "HostFilesSmoke": "O3 JVM random access files OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
 

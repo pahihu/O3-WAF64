@@ -8,30 +8,40 @@ Use Python 3.9+ and the pahihu/gpcp-JVM checkout. From O3-WAF64:
 The output directory must be new (choose another path for a repeated run).
 
 - `--stage extract`: UTF-8 source mirrors and dependencies.json without Java.
-- `--stage smoke` (default): original O3baseConst and O3baseCrypt and
+- `--stage smoke` (default): original O3baseConst, O3baseCrypt and
   FoundationSmoke with the unmodified compiler.
-- `--stage base`: compile the complete 33-module O3base layer, run the
-  foundation and web-base tests, the compiler ANYPTR boxing regression, and
-  the first concrete JVM host adapter (clock and console logging).
-- `--stage shared`: compile all shared O3base, O3host, O3std and O3app modules,
-  plus the original AppMovies servlet module; run the same runtime smoke
-  tests. AppStartup and the platform server implementation remain unported.
+- `--stage base`: compile O3base and the concrete JVM utility, socket and
+  filesystem adapters, and run their smoke tests.
+- `--stage shared`: compile all shared O3base, O3host, O3std and O3app
+  modules plus AppMovies and the current JVM adapters. Run all smoke
+  tests and start/stop a real loopback HTTP server through ServerSmoke.
 
 GPCP's byte-oriented scanner does not decode UTF-8. Compilation inputs are
 ASCII, with non-ASCII string contents represented by the compiler's existing
 escaped string syntax. UTF-8 originals remain in the utf8 output directory.
 The checked JVM adaptations in jvm_compat.py preserve the original ODCs.
 
-WebBaseSmoke checks signed hexadecimal limits, string sets, HTML attributes,
-CSV CRLF output and URL-encoded query parsing with repeated values.
-HostUtilSmoke checks UTC and non-UTC local timestamps, monotonic ticks,
-and separate stdout/stderr routing.
-AnyPtrSmoke checks OUT and VAR ANYPTR parameter writeback. See CompilerPatches
-for the isolated compiler fix, built into a private jar automatically.
+## Regression tests
 
-GPCP has no module CLOSE section; the future launcher must explicitly call
-O3stdLog.LogfileStop at shutdown.
+- FoundationSmoke: Base64 and Unicode.
+- WebBaseSmoke: signed hexadecimal limits, string sets, HTML attributes,
+  CSV CRLF and URL query decoding.
+- AnyPtrSmoke: OUT/VAR ANYPTR and verifier frames for local ANYPTR.
+- HostUtilSmoke: local and UTC timestamps, monotonic ticks, stdout/stderr.
+- HostNetSmoke: nonblocking loopback, binary byte ranges, bind conflict,
+  invalid port, EOF and explicit close.
+- HostFilesSmoke: random access, independent riders, lock conflict,
+  read-only reopen, file and directory listings, dates, rename/delete,
+  temporary file creation and explicit close.
+- ServerSmoke / jvm_http_test.py: real HTTP GET, POST form decoding,
+  session reuse, binary static-file delivery, HEAD, sequential keep-alive,
+  split request headers, 404, missing Host 400, request logs and shutdown.
 
-Remaining: reusable BlackBoxJVM runtime,
-JVM files/sockets/reflection, original server startup, then HTTP/session/forms/
-static files/persistence and shutdown tests. No HTTP listener is implemented.
+The HTTP tests use an ephemeral loopback port and a test servlet, not
+the movie application or external web service. All execution is headless.
+GPCP has no module CLOSE section; O3bbStartup.Shutdown calls
+O3bbWebServer.ActionStop, which calls O3stdLog.LogfileStop explicitly.
+
+Remaining: reflection, reusable BlackBoxJVM foundation, original
+configuration/startup, AppMovies runtime, persistence and authentication
+verification. Do not expose this test server to untrusted clients.

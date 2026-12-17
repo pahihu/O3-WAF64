@@ -15,3 +15,10 @@
 - The JVM launcher must invoke O3stdLog.LogfileStop explicitly at shutdown;
   GPCP has no module CLOSE section. The JVM compiler patch is isolated in
   CompilerPatches; do not mutate the supplied compiler checkout.
+- Exercise real loopback HTTP using Tests/JVM/ServerSmoke.cp and
+  jvm_http_test.py. Keep the fixture separate from the original application.
+- Use SecureRandom for generated JVM session IDs. Bind to loopback by
+  default; this legacy protocol is not yet security-audited.
+- Do not depend on JVM finalization to retire static response file handles.
+  Explicitly close writable files and listeners; keep anonymous blobs in
+  the original memory-file factory until runtime lifetime support exists.

@@ -187,6 +187,10 @@ def adapt(module, source):
         if source.count(" + arr[i]") != 2:
             raise ValueError(module + ": compatibility source changed")
         source = source.replace(" + arr[i]", " + arr[i]$")
+    if module == "O3stdWebUtil":
+        # Explicit transitive types prevent a wrong JVM field descriptor
+        # for FileInfo.modified (O3baseDates.Stamp).
+        source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseDates,\n", module)
     return source
 
 

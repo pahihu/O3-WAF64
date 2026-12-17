@@ -20,14 +20,15 @@
 MODULE O3bbHostUtil;
 (** Headless JVM implementation of the original host utility interface. *)
 IMPORT
-  Dates := O3baseDates, O3hostUtil,
-  JL := java_lang, JU := java_util, JIO := java_io;
+  Dates := O3baseDates, Math := O3baseMath, O3hostUtil,
+  JL := java_lang, JU := java_util, JIO := java_io, JS := java_security;
 
 CONST
   copyright* = O3hostUtil.copyright;
   license* = O3hostUtil.license;
 
 TYPE
+  Random = POINTER TO RECORD (Math.Random) generator: JS.SecureRandom END;
   Clock = POINTER TO RECORD (O3hostUtil.Clock) END;
   Log = POINTER TO RECORD (O3hostUtil.Log)
     stream: JIO.PrintStream
@@ -79,6 +80,21 @@ BEGIN NEW(l); l.stream := JL.System.out; RETURN l END LogNew;
 PROCEDURE ErrNew*(): O3hostUtil.Log;
   VAR l: Log;
 BEGIN NEW(l); l.stream := JL.System.err; RETURN l END ErrNew;
+
+PROCEDURE (r: Random) Int(): LONGINT;
+  VAR n: LONGINT;
+BEGIN
+  n := r.generator.nextLong();
+  IF n < 0 THEN RETURN -(n+1) END;
+  RETURN n
+END Int;
+
+PROCEDURE (r: Random) Real(): REAL;
+BEGIN RETURN r.generator.nextDouble() END Real;
+
+PROCEDURE RandomNew*(): Math.Random;
+  VAR r: Random;
+BEGIN NEW(r); r.generator := JS.SecureRandom.Init(); RETURN r END RandomNew;
 
 BEGIN
   tickOrigin := JL.System.nanoTime()

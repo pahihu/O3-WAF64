@@ -1,18 +1,26 @@
 # GPCP compiler fixes required by WAF
 
-`gpcp-anyptr-box.patch` applies to pahihu/gpcp-JVM at
-715a6cca39b6f7738108172a09eb84bfd7c70e42. The Java emitter must allocate
-an array box for ANYPTR when it is passed by reference, just as for
-other reference/value types. Without it, compiling O3stdWebServer's
-Authenticator.Authorize raises a NullPointerException in AsmHelpers.
+Both patches apply to pahihu/gpcp-JVM at
+715a6cca39b6f7738108172a09eb84bfd7c70e42:
 
-The WAF build recompiles only JavaUtil with that one change and assembles
-a private compiler jar in the build output; the checkout is not modified.
-The existing compiler jar is used unchanged for the foundation smoke stage.
-AnyPtrSmoke tests OUT and VAR parameter writeback with actual record data.
+* `gpcp-anyptr-box.patch`: the Java emitter must allocate an array box
+  for ANYPTR passed by reference. Without it, O3stdWebServer's
+  Authenticator.Authorize raises a NullPointerException in AsmHelpers.
+* `gpcp-anyptr-frames.patch`: ANYPTR and ANYREC must be represented by
+  java.lang.Object references in the ASM verification frames, not TOP.
+  Without it, a local ANYPTR used across a conditional branch produces a
+  VerifyError when the JVM loads a servlet.
 
-The source patch can also be applied independently in the gpcp-JVM checkout:
+The WAF build recompiles JavaUtil, AsmHelpers and AsmFrames and assembles
+a private compiler JAR in the build output; the checkout is not modified.
+It accepts sources with the fixes already applied. The existing compiler
+JAR is used unchanged for the foundation smoke stage. AnyPtrSmoke tests OUT
+and VAR writeback and local reference use across a branch.
+
+Apply the patches independently in the gpcp-JVM checkout (skip the first
+if it has already been applied):
 
     git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-box.patch
+    git apply /path/to/O3-WAF64/CompilerPatches/gpcp-anyptr-frames.patch
 
-Rebuild the JVM compiler after applying the patch.
+Rebuild the JVM compiler after applying the patches.

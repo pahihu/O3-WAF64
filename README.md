@@ -40,8 +40,10 @@ is reserved for reusable headless compatibility services.
 
 See [Tests/JVM/README.md](Tests/JVM/README.md) for the automated source
 extraction, compilation and smoke tests. The framework and movie demo
-servlet compile; host networking, files, reflection and server startup
-are still pending. Native target instructions below are unchanged.
+servlet compile. The original server now runs a loopback HTTP test using
+JVM sockets, files and a headless cycle adapter. Reflection, original
+configuration/startup and movie demo runtime remain pending. Native
+target instructions below are unchanged.
 
 ## Installation
 
