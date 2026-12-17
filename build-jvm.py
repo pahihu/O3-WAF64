@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from odc_source import read
+from jvm_compat import adapt
 
 ROOT = Path(__file__).resolve().parent
 SHARED = ("O3base", "O3host", "O3std", "O3app", "App")
@@ -198,7 +199,7 @@ def compile_stage(modules, output, gpcp, stage):
         "\n".join(compile_order) + "\n", encoding="ascii")
     for module in compile_order:
         cp = work / (module + ".cp")
-        cp.write_text(compiler_ascii(modules[module][1]), encoding="ascii")
+        cp.write_text(compiler_ascii(adapt(module, modules[module][1])), encoding="ascii")
         print("Compiling", module, flush=True)
         cmd = ["java", "-Djava.awt.headless=true",
                "-DCPSYM=" + env["CPSYM"], "-jar",

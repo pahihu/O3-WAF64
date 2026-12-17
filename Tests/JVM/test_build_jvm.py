@@ -33,6 +33,15 @@ class SourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cyclic import"):
             build.order(modules, ["A"])
 
+    def test_checked_adaptation(self):
+        modules = build.inventory()
+        original = modules["O3baseStrings"][1]
+        adapted = build.adapt("O3baseStrings", original)
+        self.assertIn("ELSE RETURN 0", adapted)
+        self.assertNotEqual(original, adapted)
+        with self.assertRaises(ValueError):
+            build.adapt("O3baseStrings", "unexpected change")
+
     def test_real_sources(self):
         modules = build.inventory()
         self.assertIn("O3baseConst", modules)
