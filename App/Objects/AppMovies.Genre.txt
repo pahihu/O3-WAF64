@@ -1,0 +1,13 @@
+AppMovies.Genre.0	pk	name	note
+	1	Komödie	
+	2	Krimi	
+	3	Zeichentrick	
+	4	Abenteuer	
+	5	Action	
+	6	Deutsch	
+	7	Dokumentation	
+	8	Drama	
+	9	Horror	
+	10	Krieg	
+	11	Science Fiction	
+	12	Thriller	

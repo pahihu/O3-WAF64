@@ -1,0 +1,14 @@
+/* print.css */
+/* History
+2009-08-12	wb	first version
+*/
+table thead {
+/* needed by IE6 + IE7 for printing head onto every page */
+	display: table-header-group;
+}
+table.we4 td, table.we4 th {
+	border: 1pt solid black;
+}
+table.we4 thead tr.nav, table.we4 tfoot tr.nav {
+	display: none;
+}

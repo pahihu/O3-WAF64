@@ -1,0 +1,2 @@
+O3stdWebUser.User.0	pk	login	pwAlgo	pwVal	lastName	firstName	phone	email	note	lastAccess	editor	lastChange
+	1	Admin	base64	QWRtaW4=					created by O3stdWebUser.AdminCreate	2009-09-18 06:58:40.159	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.396

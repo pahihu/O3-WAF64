@@ -1,0 +1,282 @@
+/* default.css */
+/* History
+2009-09-18	wb	adaption for O³ Demo
+2009-08-16	wb	checkbox followed by label
+2009-08-14	wb	+div.we3.input input.we3, style for we3.file link
+2009-08-12	wb	first version
+*/
+div.status {
+	font-weight: bold;
+}
+div.status.ok {
+	color: #5F5;
+}
+div.status.warn {
+	color: #FC5;
+}
+div.status.error {
+	color: #F55;
+}
+
+
+/* Compound Div-Container */
+div.we3.input, div.we3.select {
+	display: inline-block;
+	margin: 0;
+	margin-bottom: 0.5em;
+	border: 0;
+	padding: 0;
+	width: 30em;
+}
+div.we3.textarea {
+	display: block;
+	margin: 0;
+	margin-bottom: 0.5em;
+	border: 0;
+	padding: 0;
+}
+div.we3.input.block, div.we3.select.block {
+	display: block;
+	width: auto;
+}
+
+
+/* Label related */
+div.we3.input label {
+	display: inline;
+	margin:0;
+	margin-left: 0.5em;
+	border:0;
+	padding:0;
+}
+div.we3.input label.we3.input, div.we3.select label.we3.select, div.we3.textarea label.we3.textarea {
+	display: inline-block;
+	margin: 0;
+	margin-right: 0.5em;
+	width: 10em;
+	text-align: right;
+}
+div.we3.select label.we3.select, div.we3.textarea label.we3.textarea {
+	vertical-align: top;
+}
+div.we3.input input[type=checkbox] + label {
+	margin-left: 0;
+}
+
+
+/* Elem: input, select, textarea */
+div.we3.input input{
+	display: inline;
+}
+div.we3.input input.we3, div.we3.input span.we3.input,
+div.we3.select select.we3, div.we3.select ul.we3.select {
+	display: inline-block;
+	width: auto;
+	max-width: 18em;
+}
+div.we3.select ul.we3.select {
+	list-style-type: none;
+	list-style-image: none;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+div.we3.select ul.we3.select li {
+	margin-left: 1.5em;
+	text-indent: -1.5em;
+}
+div.we3.select.block select, div.we3.select.block ul.we3.select {
+	width: auto;
+	max-width: none;
+}
+div.we3.select.block ul.we3.select.inline {
+	max-width: 70%;
+}
+div.we3.select ul.we3.select.inline li {
+	display: inline-block;
+	margin-left: 0;
+	margin-right: 1em;
+	text-indent: 0;
+}
+
+div.we3.input.file a {
+/* The file-display link between file-selection field and delete-checkbox */
+	margin-left: 1em;
+	margin-right: 1em;
+}
+
+
+
+input:active, input:focus, textarea:focus {
+	background-color: #FFFFBB;
+}
+input.warn {
+	background-color: #FFE097;
+}
+input.error {
+	background-color: #FFDDDD;
+}
+input[type=submit].we2 {
+	margin-left: 2em;
+}
+input[type=checkbox] + label {
+	margin-left: 0;
+}
+
+
+label:hover {
+	cursor: pointer;
+}
+label.mandatory {
+	font-style: italic;
+}
+label.mandatory:after {
+	content: "*";
+}
+label.warn {
+	color: #FC5;
+	font-weight: bold;
+}
+label.error {
+	color: #F55;
+	font-weight: bold;
+}
+
+
+
+select.warn {
+	background-color: #FFE097;
+}
+select.error {
+	background-color: #FFDDDD;
+}
+
+
+
+table.we2.info tr > th:first-child {
+/* first column label, other columns value */
+	text-align: right;
+	font-weight: bold;
+	padding-right: 1em;
+}
+table.we2.info tr > th:first-child[colspan] {
+/* first column label, other columns value */
+	text-align: center;
+	padding-left: 1em;
+	padding-right: 1em;
+}
+
+
+
+table.we4 td, table.we4 th {
+	border: 2px solid white;
+	color: black;
+}
+table.we4 thead tr td, table.we4 tfoot tr td,
+table.we4 thead tr th, table.we4 tfoot tr th {
+	font-weight: bold;
+}
+table.we4 thead tr.nav td, table.we4 tfoot tr.nav td,
+table.we4 thead tr.nav th, table.we4 tfoot tr.nav th {
+	font-weight: normal;
+}
+table.we4 tbody.mod2 tr.mod0,
+table.we4 tbody.mod4 tr.mod0,
+table.we4 tbody.mod4 tr.mod1 {
+	background-color: #EEE;
+}
+table.we4 tbody.mod2 tr.mod1,
+table.we4 tbody.mod4 tr.mod2,
+table.we4 tbody.mod4 tr.mod3 {
+	background-color: #CCC;
+}
+table.we4 tbody tr:hover td {
+	background-color: #FFC;
+}
+
+
+
+ul.warn {
+	background-color: #FFE097;
+}
+ul.error {
+	background-color: #FFDDDD;
+}
+
+
+ul.we4.menu, ul.we4.menu ul {
+	list-style-type: none;
+	list-style-image: none;
+}
+ul.we4.menu li {
+	font-size: larger;
+	font-weight: bold;
+	margin-top: 0.5em;
+}
+ul.we4.menu li ul li {
+	font-size: smaller;
+	font-weight: bold;
+	margin-top: 0.25em;
+}
+ul.we4.menu li ul li ul li {
+	font-weight: normal;
+}
+
+
+
+/* Servlet-Menu / We3.Head.navTmp */
+div#menu ul.we4.menu, div#menu ul.we4.menu ul {
+	list-style-type: none;
+	list-style-image: none;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+div#menu ul.we4.menu li {
+	margin: 0;
+	margin-top: 1em;
+	border: 0;
+	padding: 0;
+	font-size: larger;
+	font-weight: bold;
+}
+div#menu ul.we4.menu li:first-child {
+	margin-top: 0.5em;
+}
+div#menu ul.we4.menu li a.active {
+	border-bottom: 2px solid #5F5;
+}
+div#menu ul.we4.menu li ul li {
+	margin-top: 0.5em;
+	padding-left: 1em;
+ 	font-size: smaller;
+}
+div#menu ul.we4.menu li ul li ul li {
+	font-size: inherit;
+	font-weight: normal;
+}
+
+
+div#menu div.we4.menu {
+	line-height: 150%;
+}
+div#menu div.we4.menu *.level0 {
+	margin-left: 1em;
+	margin-right: 0;
+	font-weight: bold;
+}
+div#menu div.we4.menu *.level1 {
+	margin-left: 1em;
+	margin-right: 0;
+	font-weight: normal;
+}
+div#menu div.we4.menu *.level2 {
+	margin-left: 0.5em;
+	margin-right: 0;
+	font-size: smaller;
+}
+div#menu div.we4.menu *.level3 {
+	margin-left: 0.25em;
+	margin-right: 0;
+	font-size: smaller;
+}

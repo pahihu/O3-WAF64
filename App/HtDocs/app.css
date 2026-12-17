@@ -1,0 +1,217 @@
+/* O³ Demo */
+/* app.css */
+/* History
+2009-09-18	wb	Adaption
+2009-08-18	wb	first version
+*/
+body {
+	background-color: white;
+	background-image: url("/docs/O3-Logo-Verlauf_www.png");
+	background-repeat: no-repeat;
+	background-attachment: fixed;
+	background-position: right top;
+	color: black;
+	font-family: Albany AMT, Andale Sans, Verdana, Arial, Helvetica, sans-serif;
+	font-size: medium;
+	margin: 0px 125px 0px 10px;
+	border: 0;
+	padding: 0;
+}
+
+
+
+a {
+	background-color: transparent;
+	text-decoration: none;
+}
+a:link {
+	color: #19BD9F
+}
+a:visited {
+	color: #1CCFAE
+}
+a:hover, a:active, a:focus {
+	color: black;
+	background-color: #C2EDE5
+}
+
+
+
+div.status.ok {
+	color: #339A33;
+}
+
+
+
+div.we3.input, div.we3.select {
+	display: block;
+	width: auto;
+}
+
+
+div.we3.input label.we3.input, div.we3.select label.we3.select, div.we3.textarea label.we3.textarea {
+	width: 25%;
+	max-width: 12em;
+}
+
+
+div.we3.input input.we3, div.we3.input span.we3.input,
+div.we3.select select.we3, div.we3.select ul.we3.select,
+div.we3.textarea textarea.we3 {
+	max-width: 70%;
+}
+
+
+
+dt {
+	font-weight: bold;
+}
+
+
+h1 {
+	background-color:#EEEEEE;
+	border-left-width:0.5em;
+	border-left-style:solid;
+	border-left-color: #19BD9F;
+	text-align:center;
+}
+h2 {
+	background-color:#EEEEEE;
+	margin-top:1.5em;
+	border-left-width:0.5em;
+	border-left-style:solid;
+	border-left-color: #19BD9F;
+	padding-left:0.5em;
+}
+h3 {
+	background-color:#EEEEEE;
+	margin-top:1em;
+	border-left-width:0.3em;
+	border-left-style:solid;
+	border-left-color: #19BD9F;
+	padding-left:0.5em;
+}
+h4 {
+	background-color:#EEEEEE;
+	margin-top:0.5em;
+	border-left-width:0.2em;
+	border-left-style:solid;
+	border-left-color: #19BD9F;
+	padding-left:0.5em;
+}
+
+
+img {
+	border: 0;
+}
+
+
+input {
+	color: black;
+}
+
+
+
+p {
+	line-height: 150%;
+}
+
+
+
+
+
+table {
+	margin-top: 0.5em;
+	margin-bottom: 0.5em;
+	caption-side: top;
+	empty-cells: show;
+	border-collapse: collapse;
+	line-height: 120%;
+}
+table caption {
+	font-weight: bold;
+}
+table td, table th {
+	border: 1px solid #CCC;
+ 	padding: 0.2em 0.5em 0.2em 0.5em;
+}
+table.we4 thead tr, table.we4 tfoot tr {
+	background-color: #19BD9F;
+}
+table.we4 thead tr td, table.we4 tfoot tr td,
+table.we4 thead tr th, table.we4 tfoot tr th {
+	color: white;
+}
+table.we4 tbody tr:hover td {
+	background-color: #E6F8DF;
+}
+
+
+ul {
+	list-style-type: square;
+	list-style-image: url("/docs/Block_8.png");
+}
+
+
+
+
+/* Global Navigation */
+div#nav {
+	background-color: #DDD;
+	margin: 5px 0 0 0;
+	border: 0;
+	padding: 0.3em 0.75em;
+}
+div#nav a {
+	font-size: larger;
+	font-weight: bold;
+	margin-left: 2em;
+	margin-right: 0;
+}
+div#nav a:first-child {
+	margin-left: 0.5em;
+}
+
+
+
+/* Servlet-Menü */
+div#menu {
+/* 	background-color: #F0F1F2; */
+	background-color: #E6F7F4;
+	float: left;
+	margin:0;
+	border: 0;
+	border-top: 2px solid white;
+	padding: 0.3em 0.75em;
+	width: 12em;
+}
+div#menu ul.we4.menu li a {
+	padding: 0 0.25em;
+	color: #339933;
+	text-decoration: none;
+}
+div#menu ul.we4.menu li a:link {
+	color: black;
+}
+div#menu ul.we4.menu li a:visited {
+	color: #555;
+}
+div#menu ul.we4.menu li a:hover, div#menu ul.we4.menu li a:active, div#menu ul.we4.menu li a:focus {
+	color: black;
+	background-color: #C2EDE5;
+}
+div#menu ul.we4.menu li a.active {
+	color: #9F19BE;
+	border-bottom: 0;
+}
+
+
+
+
+form#form {
+/* Main-Form */
+	margin: 0;
+	margin-left: 15em;
+	border: 0;
+	padding: 0;
+}

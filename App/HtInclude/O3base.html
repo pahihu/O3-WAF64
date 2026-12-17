@@ -1,0 +1,151 @@
+<h1>O3base</h1>
+<dl>
+<dt>Platform</dt>
+<dd>All</dd>
+
+<dt>Imports</dt>
+<dd>None</dd>
+
+<dt>Description</dt>
+<dd>
+This subsystem provides base functionality which
+does not depend on any kind of external interface. All modules of
+this subsystem either import only other modules of this subsystem
+or no modules at all. This does make this subsystem completly portable
+between different CP-Compilers (BlackBox, GPCP)
+</dd>
+</dl>
+
+
+
+<h2>Modules</h2>
+<dl>
+
+<dt>Buffers</dt>
+<dd>Memory Based Buffers providing Writer + Reader<br />
+In contrast to memory based files unused buffer-memory is released / reclaimed by the GC.
+</dd>
+
+<dt>Const</dt>
+<dd>license + copyright Strings
+</dd>
+
+<dt>Crypt</dt>
+<dd>Base-64 encoding / decoding
+</dd>
+
+<dt>Dates</dt>
+<dd>Date, Time, Stamp: Records and Methods
+</dd>
+
+<dt>Files</dt>
+<dd>Definition + memory based implementation</dd>
+
+<dt>Lists</dt>
+<dd>Double-Linked + Simple Lists</dd>
+
+<dt>Locale</dt>
+<dd>Object for keeping language specific data <br />
+Tools for parsing Language-Tags as defined by RFC 2616 (HTTP 1.1)
+</dd>
+
+<dt>Log</dt>
+<dd>System-Log, definition and implementation.<br />
+Very useful for development purposes
+</dd>
+
+<dt>Mappers</dt>
+<dd>
+Formatter for writing Strings, Numbers, etc. <br />
+CsvReader for reading Comma-separated Files, CsvWriter for writing Comma-separted Files
+</dd>
+
+<dt>Maps</dt>
+<dd>String to Index Mapping, (associative Arrays)</dd>
+
+<dt>Math</dt>
+<dd>Decimal (fixed Point) numbers, Pseudo Random generator, Currency Support,
+CheckDigits (ISBN, modulo 11)
+</dd>
+
+<dt>Objects</dt>
+<dd>Simple and Struct Objects (think of Fields and Records),
+Object-Manager (memory based),
+Persistence-Manager (abstract definition).
+This module is the foundation for all kind of database-usage and provides simple memory based databases
+</dd>
+
+<dt>Objects2</dt>
+<dd>Concrete implementations, mainly Simple-Objects
+</dd>
+
+<dt>Objects3</dt>
+<dd>Concrete implementations, mainly Struct-Objects
+</dd>
+
+<dt>Observers</dt>
+<dd>Implemenation of the Subject-Observer pattern</dd>
+
+<dt>Riders</dt>
+<dd>
+Abstract Reader + Writer definitions<br />
+Charset definitions (Ascii, Latin-1, UTF-8) <br />
+</dd>
+
+<dt>Scanners</dt>
+<dd>multi-purpose Text-Scanner</dd>
+
+<dt>Sets</dt>
+<dd>BigSet with arbitrary number of elements,
+String-Sets, set operations on comma-separated string-values,
+SET Cardinality and conversion from/to BigSet, String-Set
+</dd>
+
+<dt>Sort</dt>
+<dd>Quicksort</dd>
+
+<dt>Strings</dt>
+<dd>Basic String manipulation</dd>
+
+<dt>Strings2</dt>
+<dd>additional string manipulation, depending on higher level modules<br />
+Determine Data-Type by provided value. Sort String Arrays.
+</dd>
+
+<dt>Tests</dt>
+<dd>Test, for automated tests</dd>
+
+<dt>Texts</dt>
+<dd>definition and memory based implementation of texts, only the model-part not the display</dd>
+
+<dt>Trees</dt>
+<dd>Binary-Trees</dd>
+
+<dt>Types</dt>
+<dd>Dynamic Strings, Arrays (Strings, Any)</dd>
+
+<dt>WebElements</dt>
+<dd>abstract definition of Web-Elements (Tags), Compound and Container</dd>
+
+<dt>WebElements2</dt>
+<dd>concrete Types with a direct equivalent in HTML</dd>
+
+<dt>WebElements3</dt>
+<dd>concrete Compound + Container-Elements</dd>
+
+<dt>WebElements4</dt>
+<dd>special Elements: Menu, Table, Grid, Tree</dd>
+
+<dt>WebHttp</dt>
+<dd>HTTP1.1 protocol</dd>
+
+<dt>WebObj</dt>
+<dd>Mapping between Objects (Simple / Struct) and WebElements (Simple / Compound / Container)</dd>
+
+<dt>WebServlets</dt>
+<dd>Servlet + Msg</dd>
+</dl>
+
+<dt>WebUtil</dt>
+<dd>Session, ContentType</dd>
+</dl>

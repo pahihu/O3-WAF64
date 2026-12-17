@@ -1,0 +1,6 @@
+O3stdWebUser.Keys.0	pk	role	servletQualident	value	editor	lastChange
+	1	1	login	{0..31}	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.395
+	2	1	logout	{0..31}	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.396
+	3	1	sys	{0..31}	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.396
+	4	1	user	{0..31}	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.396
+	5	1	movie	{0..31}	O3stdWebUser.AdminCreate	2009-09-16 16:07:29.396

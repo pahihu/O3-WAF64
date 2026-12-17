@@ -1,0 +1,11 @@
+AppMovies.MovieGenre.0	pk	movie	genre	editor	lastChange
+	1	1	8	Admin	
+	2	1	10	Admin	
+	3	2	1	Admin	
+	4	2	3	Admin	
+	5	3	1	Admin	
+	6	3	3	Admin	
+	7	4	6	Admin	
+	8	4	1	Admin	
+	9	4	10	Admin	
+	10	5	1	Admin	
