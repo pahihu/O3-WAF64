@@ -1,0 +1,14 @@
+# O3-WAF development instructions
+
+- Preserve native Linux, Windows and macOS overlays, original module names,
+  ODC source authority and licenses.
+- The fourth target is headless GPCP-JVM; use O3bbJVM for host implementation
+  and BlackBoxJVM for reusable non-GUI BlackBox compatibility modules.
+- Generate source mirrors from ODC with odc_source.py; never manually edit
+  generated source or mix native Code/Sym with JVM class/cps files.
+- Keep O3base, O3host, O3std, O3app and App shared as far as compiler semantics
+  permit. Do not rewrite the web framework in Java.
+- Keep source conversion and dependency ordering deterministic. Compile into a
+  fresh build directory. Accumulate automated tests, checking compiler output
+  and runtime assertions; test Java 8, 11 and 17.
+- Do not claim HTTP startup or platform support until end-to-end tests pass.

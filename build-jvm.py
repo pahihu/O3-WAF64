@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Stage O3-WAF sources and compile the current headless JVM milestone."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from odc_source import read
+
+ROOT = Path(__file__).resolve().parent
+SHARED = ("O3base", "O3host", "O3std", "O3app", "App")
+# Common host adapters are inventoried, not compiled until replaced/ported.
+COMMON = ("Config", "HostReflect", "Meta", "Startup", "WebClient",
+          "WebDispatcher", "WebServer", "HostSqlDbOdbc")
+OVERLAYS = ("BlackBoxJVM", "O3bbJVM")
+IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+
+def lex(source):
+    """Yield (kind, text); CP comments nest and quoted literals are opaque."""
+    i = 0
+    while i < len(source):
+        start = i
+        if source.startswith("(*", i):
+            i += 2
+            depth = 1
+            while depth and i < len(source):
+                if source.startswith("(*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*)", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            if depth:
+                raise ValueError("unclosed comment")
+            yield "comment", source[start:i]
+        elif source.startswith('!"', i):
+            i += 2
+            while i < len(source) and source[i] != '"':
+                i += 2 if source[i] == "\\" else 1
+            if i >= len(source):
+                raise ValueError("unclosed escaped literal")
+            i += 1
+            yield "escaped", source[start:i]
+        elif source[i] in "\"'":
+            quote = source[i]
+            i += 1
+            while i < len(source) and source[i] != quote:
+                i += 1
+            if i == len(source):
+                raise ValueError("unclosed literal")
+            i += 1
+            yield "literal", source[start:i]
+        else:
+            match = IDENT.match(source, i)
+            if match:
+                i = match.end()
+                yield "ident", match.group()
+            else:
+                i += 1
+                yield "other", source[start:i]
+
+
+def header(source):
+    tokens = [s for kind, s in lex(source)
+              if kind != "comment" and not s.isspace()]
+    # Module header, optionally with foreign/system module annotation.
+    if len(tokens) < 3 or tokens[0] != "MODULE":
+        raise ValueError("missing MODULE header")
+    name = tokens[1]
+    if not IDENT.fullmatch(name):
+        raise ValueError("invalid module name")
+    end = tokens.index(";")
+    imports = []
+    if tokens[end + 1:end + 2] == ["IMPORT"]:
+        end += 2
+        stop = tokens.index(";", end)
+        clause = "".join(tokens[end:stop])
+        for item in clause.split(","):
+            imported = item.split(":=")[-1]
+            if not IDENT.fullmatch(imported):
+                raise ValueError("unsupported IMPORT item: " + item)
+            imports.append(imported)
+    return name, imports
+
+
+def compiler_ascii(source):
+    """GPCP's scanner reads bytes, not UTF-8 code points. Preserve literal
+    values using its supported ! escaped-string syntax; leave UTF-8 source
+    unchanged in the separate export tree. Non-ASCII comments are immaterial.
+    """
+    parts = []
+    for kind, token in lex(source):
+        if token.isascii():
+            parts.append(token)
+        elif kind == "comment":
+            parts.append("".join(c if c.isascii() else " " for c in token))
+        elif kind == "literal":
+            value = token[1:-1]
+            escaped = []
+            for ch in value:
+                if ord(ch) > 0xffff:
+                    raise ValueError("non-BMP character in CP literal")
+                if not ch.isascii():
+                    escaped.append("\\u%04X" % ord(ch))
+                elif ch in '\\"':
+                    escaped.append("\\" + ch)
+                else:
+                    escaped.append(ch)
+            parts.append('!"' + "".join(escaped) + '"')
+        else:
+            raise ValueError("non-ASCII character outside comment or literal")
+    return "".join(parts)
+
+
+def inventory(root=ROOT):
+    modules = {}
+    def add(path, replace=False):
+        if path.suffix.lower() == ".odc":
+            source = read(path, allow_trailing_nul=True)
+        else:
+            source = path.read_text(encoding="utf-8-sig")
+        name, imports = header(source)
+        if name in modules and not replace:
+            raise ValueError("duplicate module: " + name)
+        modules[name] = (path, source, imports)
+
+    for subsystem in SHARED:
+        for path in sorted((root / subsystem / "Mod").glob("*.odc")):
+            add(path)
+    for name in COMMON:
+        add(root / "O3bbCommon" / "Mod" / (name + ".odc"))
+    for subsystem in OVERLAYS:
+        for path in sorted((root / subsystem / "Mod").glob("*.cp")):
+            add(path, replace=True)
+    return modules
+
+
+def order(modules, roots, external=()):
+    result, visiting, done = [], set(), set(external)
+    def visit(name):
+        if name in done:
+            return
+        if name in visiting:
+            raise ValueError("cyclic import: " + name)
+        if name not in modules:
+            raise ValueError("missing module: " + name)
+        visiting.add(name)
+        for dependency in modules[name][2]:
+            visit(dependency)
+        visiting.remove(name)
+        done.add(name)
+        result.append(name)
+    for name in roots:
+        visit(name)
+    return result
+
+
+def stage_sources(modules, output):
+    utf8 = output / "utf8"
+    utf8.mkdir(parents=True, exist_ok=True)
+    for name, (_, source, _) in modules.items():
+        (utf8 / (name + ".cp")).write_text(source, encoding="utf-8")
+    graph = {name: {"path": str(path.relative_to(ROOT)), "imports": deps}
+             for name, (path, _, deps) in sorted(modules.items())}
+    missing = sorted({dep for _, _, deps in modules.values()
+                      for dep in deps if dep not in modules})
+    (output / "dependencies.json").write_text(
+        json.dumps({"modules": graph, "external_or_missing": missing},
+                   indent=2) + "\n", encoding="utf-8")
+
+
+def compile_stage(modules, output, gpcp, stage):
+    if not (gpcp / "jars" / "gpcp.jar").is_file():
+        raise ValueError("gpcp-JVM checkout missing jars/gpcp.jar: " + str(gpcp))
+    work = output / "classes"
+    work.mkdir(parents=True, exist_ok=False)
+    env = os.environ.copy()
+    # Use the compiler's bundled baseline JVM symbols; no native BlackBox.
+    env["JROOT"] = str(gpcp)
+    env["CPSYM"] = os.pathsep.join(map(str, (
+        work, gpcp / "symfiles", gpcp / "symfiles" / "JvmSystem")))
+    modules = dict(modules)
+    test = ROOT / "Tests" / "JVM" / "FoundationSmoke.cp"
+    source = test.read_text(encoding="ascii")
+    name, deps = header(source)
+    modules[name] = (test, source, deps)
+    roots = [name]
+    if stage == "base":
+        roots = sorted(n for n in modules if n.startswith("O3base")) + roots
+    compile_order = order(modules, roots, external=("CPmain", "Console", "SYSTEM"))
+    (output / "compile-order.txt").write_text(
+        "\n".join(compile_order) + "\n", encoding="ascii")
+    for module in compile_order:
+        cp = work / (module + ".cp")
+        cp.write_text(compiler_ascii(modules[module][1]), encoding="ascii")
+        print("Compiling", module, flush=True)
+        cmd = ["java", "-Djava.awt.headless=true",
+               "-DCPSYM=" + env["CPSYM"], "-jar",
+               str(gpcp / "jars" / "gpcp.jar"), cp.name]
+        proc = subprocess.run(cmd, cwd=work, env=env)
+        if proc.returncode or not (work / (module + ".cps")).is_file():
+            listing = work / (module + ".lst")
+            if listing.exists():
+                print(listing.read_text(errors="replace"), file=sys.stderr)
+            raise RuntimeError("GPCP failed: " + module)
+    classpath = os.pathsep.join(map(str, (work, gpcp / "libs")))
+    cmd = ["java", "-Djava.awt.headless=true", "-cp", classpath,
+           "CP.FoundationSmoke.FoundationSmoke"]
+    result = subprocess.run(cmd, cwd=work, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+    print(result.stdout, end="")
+    if result.returncode or "O3 JVM foundation OK" not in result.stdout:
+        raise RuntimeError("foundation smoke test failed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gpcp", type=Path, default=Path(os.environ.get(
+        "JROOT", ROOT.parent / "gpcp-JVM")))
+    parser.add_argument("--output", type=Path, default=ROOT / "Builds" / "jvm")
+    parser.add_argument("--stage", choices=("extract", "smoke", "base"),
+                        default="smoke")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    # Never overwrite an earlier build or accidentally reuse stale class/sym files.
+    output.mkdir(parents=True, exist_ok=False)
+    modules = inventory()
+    stage_sources(modules, output)
+    print("Extracted", len(modules), "modules", flush=True)
+    if args.stage != "extract":
+        compile_stage(modules, output, args.gpcp.resolve(), args.stage)
+
+
+if __name__ == "__main__":
+    main()
