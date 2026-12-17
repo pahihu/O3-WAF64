@@ -1,0 +1,1194 @@
+--- original/AppStartup.cp
++++ linux-amd64/AppStartup.cp
+@@ -34,7 +34,9 @@
+ 	SWuser := O3stdWebUser,
+ 	BWs := O3bbWebServer,
+ 	BConfig := O3bbConfig,
+-	O3bbStartup,		(* by importing we bind abstract Host-Interfaces to concrete implementations *)
++	O3bbStartup,
++	O3bbPosix,
++	Services,		(* by importing we bind abstract Host-Interfaces to concrete implementations *)
+ 		(* not necessary if Config.Setup contains a call to O3bbStartup.Start *)
+ 	AppMovies;
+ 
+@@ -46,6 +48,7 @@
+ VAR
+ 	(* Config-Parameter *)
+ 	httpAddr* : ARRAY 32 OF CHAR;		(* IP-Adresse / Interface, the WebServer shall use, 0.0.0.0 = alle Interfaces *)
++	openBrowser* : BOOLEAN;
+ 	httpPort* : INTEGER;					(* Port, for the WebServer *)
+ 	httpPortMax* : INTEGER;				(* try port-range? *)
+ 
+@@ -98,12 +101,30 @@
+ 			(* Create Admin-Role + User, after registering all Servlets, so all keys are known *)
+ 			SWuser.AdminCreate(om,BWs.action.s.Servlets(),"Admin");
+ 			(* Invoke the Web-Browser *)
+-			BWs.InvokeWebBrowser;
++			IF openBrowser THEN BWs.InvokeWebBrowser END;
+ 		END;
+ 	END Start;
+ 
++PROCEDURE ServeFor* (seconds: INTEGER);
++(* Headless console command. Zero means no time limit. *)
++    VAR r: INTEGER; deadline: LONGINT;
++    BEGIN
++        ASSERT(seconds >= 0,20);
++        openBrowser := FALSE; Start;
++        deadline := Services.Ticks() + LONG(seconds) * 1000;
++        WHILE (BWs.action # NIL) & ((seconds = 0) OR (Services.Ticks() < deadline)) DO
++            Services.actionHook.Step;
++            r := O3bbPosix.usleep(10000)
++        END;
++        BWs.ActionStop
++    END ServeFor;
++
++PROCEDURE Serve*;
++BEGIN ServeFor(0) END Serve;
++
+ BEGIN
+-	httpAddr := "0.0.0.0";
++	httpAddr := "127.0.0.1";
++	openBrowser := TRUE;
+ 	httpPort := 8000;
+ 	httpPortMax := 8010;
+ 	Log.log.level := Log.warn;
+--- original/O3bbDev.cp
++++ linux-amd64/O3bbDev.cp
+@@ -46,7 +46,7 @@
+ 15.04.2003	wb	First Version
+ *)
+ IMPORT
+-	DevCompiler,
++	DevCompiler64,
+ 	DevMarkers,
+ 	DevProfiler,
+ 	Dialog,
+@@ -124,7 +124,7 @@
+ 	BEGIN
+ 		StdCmds.OpenBrowser(pathAndName,"CompileList");
+ 		StdCmds.SelectAll;
+-		DevCompiler.CompileModuleList;
++		DevCompiler64.CompileModuleList;
+ 		StdCmds.CloseDialog;
+ 	END CompileList;
+ 
+@@ -202,7 +202,7 @@
+ 						Read(locinfo.name + "/ModTxt/" + s.info.name);
+ 						Views.RegisterView(TVi.dir.New(text),d.loc,name);
+ 						(* Compile *)
+-						DevCompiler.CompileText(text,0,error);
++						DevCompiler64.CompileText(text,0,error);
+ 						IF error THEN
+ 							(* Open View, Jump to first error, make error mark display text, set Text to Clean for easy closing *)
+ 							Views.OpenView(TVi.dir.New(text));
+--- original/O3bbHostFiles.cp
++++ linux-amd64/O3bbHostFiles.cp
+@@ -39,7 +39,9 @@
+ *)
+ IMPORT
+ 	BBFiles := Files,
+-	HostFiles,
++	LinFiles,
++    Libc := LinLibc, Utf,
++	
+ 	Dates := O3baseDates,
+ 	O3hostFiles,
+ 	Strings := O3baseStrings;
+@@ -65,8 +67,6 @@
+ 		wr : BBFiles.Writer;
+ 	END;
+ 
+-VAR exeModified : Dates.Stamp; (* Date of last modification of the BlackBox.exe, used for FileInfo.modified of packed files *)
+-	(** necessary with BB 1.6? *)
+ 
+ PROCEDURE (f : Factory) Delete (IN path : ARRAY OF CHAR);
+ 	VAR path2, name : ARRAY 256 OF CHAR; loc : BBFiles.Locator;
+@@ -92,51 +92,32 @@
+ 
+ PROCEDURE (f : Factory) FileList (IN path : ARRAY OF CHAR) : O3hostFiles.FileInfo;
+ 	VAR loc : BBFiles.Locator; fi : BBFiles.FileInfo; head, cur, new : O3hostFiles.FileInfo;
+-		loc2 : BBFiles.Locator; fi2 : BBFiles.FileInfo; name : BBFiles.Name;
++        nativePath: ARRAY 4096 OF CHAR; utf8: ARRAY 16384 OF SHORTCHAR;
++        st: Libc.stat_t; tm: Libc.tm; res: INTEGER;
+ 	BEGIN
+ 		loc := BBFiles.dir.This(path$); fi := BBFiles.dir.FileList(loc);
+ 		WHILE fi # NIL DO
+ 			NEW(new);
+ 			new.name := fi.name$;
+ 			new.len := fi.length;
+-			(** Date + Time should be UTC *)
+-			IF fi.modified.year > 0 THEN
+-				new.modified.year := fi.modified.year;
+-				new.modified.month := fi.modified.month;
+-				new.modified.day := fi.modified.day;
+-				new.modified.hour := fi.modified.hour;
+-				new.modified.minute := fi.modified.minute;
+-				new.modified.second := fi.modified.second;
+-				new.modified.msec := 0;
+-			ELSE
+-				(* packed file, set modification date to that of application *)
+-				IF exeModified.year = 0 THEN
+-					(* Get the modification date *)
+-					name := HostFiles.appName$; Strings.Lower(name);
+-					name := name + ".exe";
+-					loc2 := BBFiles.dir.This(""); fi2 := BBFiles.dir.FileList(loc2); ASSERT(fi2 # NIL,100);
+-					Strings.Lower(fi2.name);
+-					WHILE (fi2 # NIL) & (name # fi2.name) DO
+-						fi2 := fi2.next;
+-						IF fi2 # NIL THEN Strings.Lower(fi2.name) END;
+-					END;
+-					ASSERT(fi2.name = name,101);
+-					exeModified.year := fi2.modified.year;
+-					exeModified.month := fi2.modified.month;
+-					exeModified.day := fi2.modified.day;
+-					exeModified.hour := fi2.modified.hour;
+-					exeModified.minute := fi2.modified.minute;
+-					exeModified.second := fi2.modified.second;
+-					exeModified.msec := 0;
+-				END;
+-				new.modified.year := exeModified.year;
+-				new.modified.month := exeModified.month;
+-				new.modified.day := exeModified.day;
+-				new.modified.hour := exeModified.hour;
+-				new.modified.minute := exeModified.minute;
+-				new.modified.second := exeModified.second;
+-				new.modified.msec := 0;
+-			END;
++            (* FileList reports local time. Convert the physical file's mtime to UTC
++               without opening or closing a possibly already-shared Files.File. *)
++            IF loc IS LinFiles.Locator THEN
++                nativePath := loc(LinFiles.Locator).path + "/" + fi.name;
++                Utf.StringToUtf8(nativePath,utf8,res);
++                IF res = 0 THEN
++                    res := Libc.stat(utf8,st);
++                    IF res = 0 THEN
++                        tm := Libc.gmtime(st.st_mtim.tv_sec);
++                        IF tm # NIL THEN
++                            new.modified.year := tm.tm_year + 1900; new.modified.month := tm.tm_mon + 1;
++                            new.modified.day := tm.tm_mday; new.modified.hour := tm.tm_hour;
++                            new.modified.minute := tm.tm_min; new.modified.second := tm.tm_sec;
++                            new.modified.msec := SHORT(st.st_mtim.tv_nsec DIV 1000000)
++                        END
++                    END
++                END
++            END;
+ 			IF cur # NIL THEN cur.next := new ELSE head := new END;
+ 			cur := new;
+ 			fi := fi.next;
+@@ -153,6 +134,7 @@
+ 		loc := BBFiles.dir.This(path2);
+ 		NEW(file);
+ 		file.file := BBFiles.dir.New(loc,BBFiles.dontAsk);
++		IF file.file = NIL THEN RETURN NIL END;
+ 		file.file.Register(name$,suffix$,BBFiles.dontAsk,res);
+ 		IF res = 0 THEN
+ 			file.file := BBFiles.dir.Old(loc,name$,BBFiles.exclusive);
+@@ -304,6 +286,4 @@
+ 		ASSERT(BBFiles.dir # NIL,20); NEW(f); RETURN f
+ 	END New;
+ 
+-BEGIN
+-	exeModified.year := 0;
+ END O3bbHostFiles.
+--- original/O3bbHostNet.cp
++++ linux-amd64/O3bbHostNet.cp
+@@ -17,373 +17,140 @@
+ 	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *)
+ 
+-MODULE O3bbHostNet;		(* äöüßÄÖÜ *)
+-(** Implementation of O3hostNet using Windows Sockets 1.1
+-	seems to be the highest version that WINE currently supports
+-	Microsoft Windows supports Windows Sockets 2 Version 2.2
+- *)
+-(* History
+-2008-08-29	wb	extended LogMsg
+-2008-08-28	wb	test + debugging
+-2008-08-28	wb	implementation finished
+-2008-08-27	wb	started new implementation
+-2008-08-27	wb	StreamNew modified ... directly uses CommTCP
+-2008-05-14	wb	debugging for Win2k3
+-2007-05-10	wb	interface modifications
+-20.10.2005	wb	Interface changed
+-18.10.2005	wb	Implementation of Socket.RemoteAdr
+-29.04.2005	wb	adaption to base changes
+-28.04.2005	wb	adaption to base changes
+-01.04.2005	wb	added licence-constant, modified Factory-Allocation
+-07.08.2003	wb	removed unnecessary method exports
+-22.07.2003	wb	started first version
+-*)
+-IMPORT
+-	Log := O3baseLog,
+-	Strings := O3baseStrings,
+-	Types := O3baseTypes,
+-	HNet := O3hostNet,
+-	SYSTEM,
+-	Wa := WinApi,
+-	Wn := WinNet;
+-
+-CONST
+-	copyright* = Types.copyright;
+-	license* = Types.license;
+-	module = "O3bbHostNet";
+-	wsVersion = 0101H;		(* Winsock Version 1.1 *)
+-	(* Should be moved to WinNet sometime *)
+-	FIONREAD = Wn.IOC_OUT + 00040000H + ASH(ORD("f"), 8) + 127;		(* get # bytes to read *)
+-	FIONBIO = Wn.IOC_IN + 00040000H + ASH(ORD("f"), 8) + 126;			(* set/clear non-blocking io *)
+-
++MODULE O3bbHostNet;
++(* Linux AMD64 nonblocking IPv4 transport. *)
++IMPORT SYSTEM, N := LinNet, C := LinLibc, P := O3bbPosix,
++    H := O3hostNet, T := O3baseTypes, S := O3baseStrings;
++CONST copyright* = T.copyright; license* = T.license;
++    pollIn = 1; pollOut = 4;
+ TYPE
+-	Factory = POINTER TO LIMITED RECORD (HNet.Factory) END;
+-
+-	Stream = POINTER TO LIMITED RECORD (HNet.Stream)
+-		socket : Wn.SOCKET;			(* non-blocking mode to prevent framework freezes *)
+-		remote : ARRAY 256 OF CHAR;		(* remote IP-Adress + Port-Number *)
+-	END;
+-
+-	Listener = POINTER TO LIMITED RECORD (HNet.Listener)
+-		socket : Wn.SOCKET;
+-	END;
+-
+-VAR wsaData : Wn.WSADATA;
+-
+-PROCEDURE LogMsg (typ : INTEGER; IN tag, msg : ARRAY OF CHAR; wsaGetLastError : INTEGER);
+-	VAR s : ARRAY 256 OF CHAR;
+-	BEGIN
+-		CASE wsaGetLastError OF
+-			Wn.WSAEADDRINUSE : s := "WSAADDRINUSE Address already in use"
+-		|	Wn.WSAECONNREFUSED : s := "WSAECONNREFUSED Connection refused"
+-		|	Wn.WSAETIMEDOUT : s := "WSAETIMEDOUT Connection timed out"
+-		ELSE Strings.IntToStr(wsaGetLastError,s)
+-		END;
+-		CASE typ OF
+-			Log.error : Log.Error(tag,msg + " " + s)
+-		|	Log.warn : Log.Warn(tag,msg + " " + s)
+-		|	Log.info : Log.Info(tag,msg + " " + s)
+-		|	Log.debug : Log.Debug(tag,msg + " " + s)
+-		END
+-	END LogMsg;
+-
+-PROCEDURE ErrorExt (IN tag, msg : ARRAY OF CHAR; wsaGetLastError : INTEGER);
+-	BEGIN
+-		LogMsg(Log.error,tag,msg,wsaGetLastError)
+-	END ErrorExt;
+-
+-PROCEDURE Error (IN tag, msg : ARRAY OF CHAR);
+-	BEGIN
+-		ErrorExt(tag,msg,Wn.WSAGetLastError())
+-	END Error;
+-
+-PROCEDURE InfoExt (IN tag, msg : ARRAY OF CHAR; wsaGetLastError : INTEGER);
+-	BEGIN
+-		LogMsg(Log.info,tag,msg,wsaGetLastError)
+-	END InfoExt;
+-
+-PROCEDURE Info (IN tag, msg : ARRAY OF CHAR);
+-	BEGIN
+-		InfoExt(tag,msg,Wn.WSAGetLastError())
+-	END Info;
+-
+-
+-
+-PROCEDURE HostToAdr (IN host : ARRAY OF CHAR; VAR inaddr : Wn.in_addr) : BOOLEAN;
+-	VAR short : ARRAY 256 OF SHORTCHAR; hostent : Wn.Ptrhostent;
+-
+-	PROCEDURE IpAdr (IN s : ARRAY OF CHAR) : BOOLEAN;
+-	(* simplified check if host is an IP Adress *)
+-		VAR i : INTEGER;
+-		BEGIN
+-			i := 0; WHILE (s[i] >= "0") & (s[i] <= "9") OR (s[i] = ".") DO INC(i) END;
+-			RETURN s[i] = 0X
+-		END IpAdr;
+-
+-	BEGIN
+-		short := SHORT(host$);
+-		IF IpAdr(host) THEN
+-			inaddr.S_un.S_addr := Wn.inet_addr(short);
+-			RETURN inaddr.S_un.S_addr # Wn.INADDR_NONE
+-		ELSE
+-			hostent := Wn.gethostbyname(short);
+-			IF hostent = NIL THEN Error(module + ".HostToAdr","gethostbyname")
+-			ELSE
+-				inaddr := hostent.h_addr_list^[0]^[0]; RETURN TRUE
+-			END
+-		END;
+-		RETURN FALSE
+-	END HostToAdr;
+-
+-PROCEDURE FdSetCreate (socket: Wn.SOCKET; OUT fdSet: Wn.fd_set);
+-(* Needed for Wn.select *)
+-	BEGIN
+-		fdSet.fd_count := 1; fdSet.fd_array[0] := socket
+-	END FdSetCreate;
+-
+-PROCEDURE SockaddrToStr (IN sockaddr : Wn.sockaddr_in; OUT s : ARRAY OF CHAR);
+-	VAR ip : INTEGER; num : ARRAY 32 OF CHAR;
+-	BEGIN
+-		s := ""; ip := sockaddr.sin_addr.S_un.S_addr;
+-		IF ip # 0 THEN
+-			Strings.IntToStr(ABS(ip MOD 256),s);
+-			Strings.IntToStr(SYSTEM.LSH(ip, -8) MOD 256,num); s := s + "." + num;
+-			Strings.IntToStr(SYSTEM.LSH(ip, -16) MOD 256,num); s := s + "." + num;
+-			Strings.IntToStr(SYSTEM.LSH(ip, -24) MOD 256,num); s := s + "." + num + ":";
+-		END;
+-		Strings.IntToStr((sockaddr.sin_port MOD 256) * 256 + (sockaddr.sin_port DIV 256) MOD 256, num);
+-		s := s + num;
+-	END SockaddrToStr;
+-
+-
+-
+-PROCEDURE (f : Factory) ListenerNew (IN bindAddr : ARRAY OF CHAR; port : INTEGER) : Listener;
+-	CONST proc = module + ".Factory.ListenerNew";
+-	VAR l : Listener; sockaddr : Wn.sockaddr_in;
+-		short : ARRAY 256 OF SHORTCHAR;
+-		res : INTEGER;
+-	BEGIN
+-		ASSERT(bindAddr # "",20); ASSERT(port > 0,21);
+-		IF wsaData.wVersion # wsVersion THEN Log.Error(proc,"wrong winsock version")
+-		ELSE
+-			NEW(l); l.socket := Wn.socket(Wn.AF_INET, Wn.SOCK_STREAM, Wn.IPPROTO_TCP);
+-			IF l.socket = Wn.INVALID_SOCKET THEN Error(proc,"socket")
+-			ELSE
+-				sockaddr.sin_family := Wn.AF_INET;
+-				sockaddr.sin_port := Wn.htons(SHORT(port));
+-				short := SHORT(bindAddr$);
+-				sockaddr.sin_addr.S_un.S_addr := Wn.inet_addr(short);
+-				IF sockaddr.sin_addr.S_un.S_addr = Wn.INADDR_NONE THEN Error(proc,"inet_addr")
+-				ELSE
+-					res := Wn.bind(l.socket, SYSTEM.VAL(Wn.sockaddr, sockaddr), SIZE(Wn.sockaddr_in));
+-					IF res # 0 THEN Info(proc,"bind")		(* Adress could be in use, which is not an error *)
+-					ELSE
+-						res := Wn.listen(l.socket, Wn.SOMAXCONN);
+-						IF res # 0 THEN Error(proc,"listen")
+-						ELSE RETURN l
+-						END
+-					END
+-				END;
+-				l.Close
+-			END
+-		END;
+-		RETURN NIL
+-	END ListenerNew;
+-
+-PROCEDURE (f : Factory) StreamNew (IN host : ARRAY OF CHAR; port : INTEGER) : Stream;
+-	CONST proc = module + ".Factory.StreamNew";
+-	VAR s : Stream; sockaddr : Wn.sockaddr_in;
+-		res, arg : INTEGER; num : ARRAY 32 OF CHAR;
+-	BEGIN
+-		ASSERT(host # "",20); ASSERT(port > 0,21);
+-		IF wsaData.wVersion # wsVersion THEN Log.Error(proc,"wrong winsock version")
+-		ELSE
+-			NEW(s); s.socket := Wn.socket(Wn.AF_INET, Wn.SOCK_STREAM, Wn.IPPROTO_TCP);
+-			IF s.socket = Wn.INVALID_SOCKET THEN Error(proc,"socket")
+-			ELSE
+-				arg := 1; res := Wn.ioctlsocket(s.socket, FIONBIO, arg);		(* switch to non-blocking mode *)
+-				IF res # 0 THEN Error(proc,"ioctlsocket")
+-				ELSE
+-					sockaddr.sin_family := Wn.AF_INET;
+-					sockaddr.sin_port := Wn.htons(SHORT(port));
+-					IF HostToAdr(host,sockaddr.sin_addr) THEN
+-						Strings.IntToStr(port,num); s.remote := host + ":" + num;
+-						res := Wn.connect(s.socket, SYSTEM.VAL(Wn.sockaddr, sockaddr), SIZE(Wn.sockaddr_in));
+-						IF res = 0 THEN RETURN s
+-						ELSE
+-							res := Wn.WSAGetLastError();
+-							IF res = Wn.WSAEWOULDBLOCK THEN RETURN s
+-							ELSE
+-								ErrorExt(proc,"connect",res);
+-							END
+-						END;
+-					END
+-				END;
+-				s.Close
+-			END
+-		END;
+-		RETURN NIL
+-	END StreamNew;
+-
+-
+-
+-PROCEDURE (s : Stream) Close;
+-	VAR res : INTEGER;
+-	BEGIN
+-		IF s.socket # Wn.INVALID_SOCKET THEN
+-			res := Wn.closesocket(s.socket);
+-			IF res # 0 THEN Error(module + ".Stream.Close","closesocket") END;
+-			s.socket := Wn.INVALID_SOCKET;
+-		END
+-	END Close;
+-
+-PROCEDURE (s : Stream) FINALIZE;
+-	BEGIN
+-		s.Close
+-	END FINALIZE;
+-
+-PROCEDURE (s : Stream) IsConnected() : BOOLEAN;
+-	CONST proc = module + ".Stream.IsConnected";
+-	VAR timeout : Wn.timeval; fdSet : Wn.fd_set;
+-		res, arg : INTEGER;
+-	BEGIN
+-		IF s.socket # Wn.INVALID_SOCKET THEN
+-			timeout.tv_sec := 0; timeout.tv_usec := 0; FdSetCreate(s.socket, fdSet);
+-			res := Wn.select(0, fdSet, NIL, NIL, timeout);
+-			IF res = Wn.SOCKET_ERROR THEN Error(proc,"select read")
+-			ELSIF res = 1 THEN
+-				(* socket is ready for read, recv would not block *)
+-				res := Wn.ioctlsocket(s.socket, FIONREAD, arg);
+-				IF res # 0 THEN Error(proc,"ioctlsocket")
+-				ELSE
+-					(* arg contains the amount of data, that can be read in, 0 indicates close request from peer *)
+-					(* see docu for select on http://msdn.microsoft.com/en-us/library/ms740141(VS.85).aspx *)
+-					RETURN arg > 0
+-				END
+-			ELSE
+-				(* socket is not ready for read, either it is not closed or connect failed *)
+-				timeout.tv_sec := 0; timeout.tv_usec := 0; FdSetCreate(s.socket, fdSet);		(* just being paranoid *)
+-				res := Wn.select(0, NIL, NIL, fdSet, timeout);
+-				IF res = Wn.SOCKET_ERROR THEN Error(proc,"select error")
+-				ELSIF res = 1 THEN s.Close	(* connect failed *)
+-				ELSE RETURN res = 0
+-				END
+-			END;
+-		END;
+-		RETURN FALSE
+-	END IsConnected;
+-
+-PROCEDURE (s : Stream) RemoteAdr (OUT adr : ARRAY OF CHAR);
+-	BEGIN
+-		ASSERT(s.socket # Wn.INVALID_SOCKET,30);
+-		adr := s.remote$;
+-	END RemoteAdr;
+-
+-PROCEDURE (s : Stream) Read (VAR b : ARRAY OF BYTE; beg, len : INTEGER; OUT read : INTEGER);
+-	VAR res : INTEGER;
+-	BEGIN
+-		ASSERT(beg >= 0,20); ASSERT(len > 0,21); ASSERT(LEN(b) >= beg + len,22);
+-		ASSERT(s.socket # Wn.INVALID_SOCKET,30);
+-		read := Wn.recv(s.socket, SYSTEM.VAL(Wa.PtrSTR, SYSTEM.ADR(b) + beg), len, {});
+-		IF read = Wn.SOCKET_ERROR THEN
+-			res := Wn.WSAGetLastError();
+-			CASE res OF
+-				Wn.WSAEWOULDBLOCK : (* do nothing *)
+-			|	Wn.WSAENOTCONN : (* do nothing *)
+-			|	Wn.WSAECONNRESET : s.Close
+-			ELSE ErrorExt(module + ".Stream.Read","recv",res)
+-			END;
+-			read := 0
+-		END
+-	END Read;
+-
+-PROCEDURE (s : Stream) Write (IN b : ARRAY OF BYTE; beg, len : INTEGER; OUT written : INTEGER);
+-	VAR res : INTEGER;
+-	BEGIN
+-		ASSERT(beg >= 0,20); ASSERT(len > 0,21); ASSERT(LEN(b) >= beg + len,22);
+-		ASSERT(s.socket # Wn.INVALID_SOCKET,30);
+-		written := Wn.send(s.socket, SYSTEM.VAL(Wa.PtrSTR, SYSTEM.ADR(b) + beg), len, {});
+-		IF written = Wn.SOCKET_ERROR THEN
+-			res := Wn.WSAGetLastError();
+-			CASE res OF
+-				Wn.WSAEWOULDBLOCK : (* do nothing *)
+-			|	Wn.WSAENOTCONN : (* do nothing *)
+-			|	Wn.WSAECONNRESET : s.Close
+-			ELSE ErrorExt(module + ".Stream.Write","send",res)
+-			END;
+-			written := 0
+-		END
+-	END Write;
+-
+-
+-
+-
+-PROCEDURE (l : Listener) Accept () : Stream;
+-	CONST proc = module + ".Listener.Accept";
+-	VAR s : Stream; sockaddr : Wn.sockaddr_in;
+-		timeout : Wn.timeval; fdSet : Wn.fd_set;
+-		res, arg : INTEGER;
+-	BEGIN
+-		ASSERT(l.socket # Wn.INVALID_SOCKET,30);
+-		timeout.tv_sec := 0; timeout.tv_usec := 0; FdSetCreate(l.socket, fdSet);
+-		res := Wn.select(0, fdSet, NIL, NIL, timeout);
+-		IF res = Wn.SOCKET_ERROR THEN Error(proc,"select")
+-		ELSIF res > 0 THEN
+-			NEW(s);
+-			arg := SIZE(Wn.sockaddr_in);
+-			s.socket := Wn.accept(l.socket, SYSTEM.VAL(Wn.sockaddr, sockaddr), arg);
+-			IF s.socket = Wn.INVALID_SOCKET THEN Error(proc,"accept")
+-			ELSE
+-				arg := 1; res := Wn.ioctlsocket(s.socket, FIONBIO, arg);		(* switch to non-blocking mode *)
+-				IF res # 0 THEN Error(proc,"ioctlsocket")
+-				ELSE
+-					SockaddrToStr(sockaddr,s.remote); RETURN s
+-				END;
+-				s.Close
+-			END
+-		END;
+-		RETURN NIL
+-	END Accept;
+-
+-PROCEDURE (l : Listener) Close;
+-	VAR res : INTEGER;
+-	BEGIN
+-		IF l.socket # Wn.INVALID_SOCKET THEN
+-			res := Wn.closesocket(l.socket);
+-			IF res # 0 THEN Error(module + ".Listener.Close","closesocket") END;
+-			l.socket := Wn.INVALID_SOCKET;
+-		END
+-	END Close;
+-
+-PROCEDURE (l : Listener) FINALIZE;
+-	BEGIN
+-		l.Close
+-	END FINALIZE;
+-
+-
+-
+-PROCEDURE New* () : HNet.Factory;
+-	VAR f : Factory;
+-	BEGIN
+-		NEW(f); RETURN f
+-	END New;
+-
+-PROCEDURE Init;
+-	VAR res : INTEGER;
+-	BEGIN
+-		res := Wn.WSAStartup(wsVersion,wsaData);
+-		IF res # 0 THEN ErrorExt(module + ".Init","WSAStartup",res) END;
+-	END Init;
+-
+-PROCEDURE Close;
+-	VAR res : INTEGER;
+-	BEGIN
+-		res := Wn.WSACleanup();
+-		IF res # 0 THEN Error(module + ".Close","WSACleanup") END
+-	END Close;
+-
++    Factory = POINTER TO LIMITED RECORD (H.Factory) END;
++    Stream = POINTER TO LIMITED RECORD (H.Stream)
++        fd: INTEGER; pending: BOOLEAN; remote: ARRAY 256 OF CHAR
++    END;
++    Listener = POINTER TO LIMITED RECORD (H.Listener) fd: INTEGER END;
++PROCEDURE Errno(): INTEGER;
++VAR e: INTEGER;
++BEGIN SYSTEM.GET(C.__errno_location(), e); RETURN e END Errno;
++PROCEDURE CloseFd(VAR fd: INTEGER);
++VAR r: INTEGER;
++BEGIN IF fd >= 0 THEN r := C.close(fd); fd := -1 END END CloseFd;
++PROCEDURE Poll(fd: INTEGER; events: SHORTINT): INTEGER;
++VAR p: ARRAY [untagged] 1 OF N.pollfd ; r: INTEGER;
+ BEGIN
+-	Init
+-CLOSE
+-	Close
++    p[0].fd := fd; p[0].events := events; p[0].revents := 0;
++    r := N.poll(p, 1, 0);
++    IF r > 0 THEN RETURN p[0].revents END;
++    RETURN 0
++END Poll;
++PROCEDURE NewSock(): INTEGER;
++BEGIN RETURN N.socket(N.PF_INET, N.SOCK_STREAM + N.SOCK_NONBLOCK + N.SOCK_CLOEXEC, N.IPPROTO_TCP) END NewSock;
++PROCEDURE Address(IN host: ARRAY OF CHAR; port: INTEGER; OUT a: N.sockaddr_in): BOOLEAN;
++VAR hint: N.addrinfo; res: N.Ptraddrinfo; h: ARRAY 256 OF SHORTCHAR; r: INTEGER; pa: N.Ptrsockaddr_in;
++BEGIN
++    IF (port <= 0) OR (port > 65535) OR (LEN(host$) >= LEN(h)) THEN RETURN FALSE END;
++    h := SHORT(host$);
++    hint.ai_flags := {}; hint.ai_family := N.PF_INET; hint.ai_socktype := N.SOCK_STREAM;
++    hint.ai_protocol := N.IPPROTO_TCP; hint.ai_addrlen := 0;
++    hint.ai_addr := NIL; hint.ai_canonname := NIL; hint.ai_next := NIL;
++    r := N.getaddrinfo(h, NIL, hint, res);
++    IF r # 0 THEN RETURN FALSE END;
++    pa := SYSTEM.VAL(N.Ptrsockaddr_in, res.ai_addr); a := pa^;
++    N.freeaddrinfo(res);
++    a.sin_port := N.htons(SYSTEM.VAL(SHORTINT, port MOD 65536));
++    RETURN TRUE
++END Address;
++PROCEDURE Remote(IN a: N.sockaddr_in; OUT s: ARRAY OF CHAR);
++VAR ip: INTEGER; n: ARRAY 32 OF CHAR;
++BEGIN
++    ip := a.sin_addr.S_un.S_addr;
++    S.IntToStr(ip MOD 256,s);
++    S.IntToStr(SYSTEM.LSH(ip,-8) MOD 256,n); s := s + "." + n;
++    S.IntToStr(SYSTEM.LSH(ip,-16) MOD 256,n); s := s + "." + n;
++    S.IntToStr(SYSTEM.LSH(ip,-24) MOD 256,n); s := s + "." + n;
++    S.IntToStr((a.sin_port MOD 256)*256 + (a.sin_port DIV 256) MOD 256,n); s := s + ":" + n
++END Remote;
++PROCEDURE (f: Factory) ListenerNew(IN bindAddr: ARRAY OF CHAR; port: INTEGER): Listener;
++VAR l: Listener; a: N.sockaddr_in; one,r: INTEGER;
++BEGIN
++    IF ~Address(bindAddr,port,a) THEN RETURN NIL END;
++    NEW(l); l.fd := NewSock();
++    IF l.fd >= 0 THEN
++        one := 1; r := N.setsockopt(l.fd,N.SOL_SOCKET,N.SO_REUSEADDR,SYSTEM.ADR(one),SIZE(INTEGER));
++        IF (r = 0) & (N.bind(l.fd,SYSTEM.VAL(N.sockaddr,a),SIZE(N.sockaddr_in)) = 0) & (N.listen(l.fd,128) = 0) THEN RETURN l END;
++        CloseFd(l.fd)
++    END;
++    RETURN NIL
++END ListenerNew;
++PROCEDURE (f: Factory) StreamNew(IN host: ARRAY OF CHAR; port: INTEGER): Stream;
++VAR s: Stream; a: N.sockaddr_in; r: INTEGER;
++BEGIN
++    IF ~Address(host,port,a) THEN RETURN NIL END;
++    NEW(s); s.fd := NewSock();
++    IF s.fd >= 0 THEN
++        Remote(a,s.remote);
++        r := N.connect(s.fd,SYSTEM.VAL(N.sockaddr,a),SIZE(N.sockaddr_in));
++        IF r = 0 THEN RETURN s END;
++        IF Errno() = C.EINPROGRESS THEN s.pending := TRUE; RETURN s END;
++        CloseFd(s.fd)
++    END;
++    RETURN NIL
++END StreamNew;
++PROCEDURE (s: Stream) Close; BEGIN CloseFd(s.fd); s.pending := FALSE END Close;
++PROCEDURE (s: Stream) FINALIZE; BEGIN s.Close END FINALIZE;
++PROCEDURE (s: Stream) IsConnected(): BOOLEAN;
++VAR e,n,r: INTEGER; b: BYTE; got: SYSTEM.ADDRESS;
++BEGIN
++    IF s.fd < 0 THEN RETURN FALSE END;
++    IF s.pending THEN
++        IF Poll(s.fd,pollOut) = 0 THEN RETURN TRUE END;
++        n := SIZE(INTEGER);
++        r := N.getsockopt(s.fd,N.SOL_SOCKET,N.SO_ERROR,SYSTEM.ADR(e),n);
++        IF (r # 0) OR (e # 0) THEN s.Close; RETURN FALSE END;
++        s.pending := FALSE
++    END;
++    got := N.recv(s.fd,SYSTEM.ADR(b),1,N.MSG_PEEK + N.MSG_DONTWAIT);
++    IF got > 0 THEN RETURN TRUE END;
++    IF got < 0 THEN e := Errno(); IF (e = C.EAGAIN) OR (e = C.EINTR) THEN RETURN TRUE END END;
++    s.Close; RETURN FALSE
++END IsConnected;
++PROCEDURE (s: Stream) RemoteAdr(OUT adr: ARRAY OF CHAR); BEGIN adr := s.remote$ END RemoteAdr;
++PROCEDURE (s: Stream) Read(VAR b: ARRAY OF BYTE; beg,len: INTEGER; OUT read: INTEGER);
++VAR n: SYSTEM.ADDRESS; e: INTEGER;
++BEGIN
++    ASSERT((beg >= 0) & (len > 0) & (beg <= LEN(b)-len),20);
++    read := 0;
++    IF (s.fd >= 0) & ~s.pending THEN
++        n := N.recv(s.fd,SYSTEM.ADR(b)+beg,len,N.MSG_DONTWAIT);
++        IF n > 0 THEN read := SHORT(n)
++        ELSIF n = 0 THEN s.Close
++        ELSE e := Errno(); IF (e # C.EAGAIN) & (e # C.EINTR) THEN s.Close END
++        END
++    END
++END Read;
++PROCEDURE (s: Stream) Write(IN b: ARRAY OF BYTE; beg,len: INTEGER; OUT written: INTEGER);
++VAR n: SYSTEM.ADDRESS; e: INTEGER;
++BEGIN
++    ASSERT((beg >= 0) & (len > 0) & (beg <= LEN(b)-len),20);
++    written := 0;
++    IF s.IsConnected() & ~s.pending THEN
++        n := N.send(s.fd,SYSTEM.ADR(b)+beg,len,N.MSG_DONTWAIT + N.MSG_NOSIGNAL);
++        IF n >= 0 THEN written := SHORT(n)
++        ELSE e := Errno(); IF (e # C.EAGAIN) & (e # C.EINTR) THEN s.Close END END
++    END
++END Write;
++PROCEDURE (l: Listener) Accept(): Stream;
++VAR s: Stream; a: N.sockaddr_in; n: INTEGER;
++BEGIN
++    IF l.fd < 0 THEN RETURN NIL END;
++    n := SIZE(N.sockaddr_in); NEW(s);
++    s.fd := P.accept4(l.fd,SYSTEM.VAL(N.sockaddr,a),n,N.SOCK_NONBLOCK+N.SOCK_CLOEXEC);
++    IF s.fd < 0 THEN RETURN NIL END;
++    Remote(a,s.remote); RETURN s
++END Accept;
++PROCEDURE (l: Listener) Close; BEGIN CloseFd(l.fd) END Close;
++PROCEDURE (l: Listener) FINALIZE; BEGIN l.Close END FINALIZE;
++PROCEDURE New*(): H.Factory;
++VAR f: Factory;
++BEGIN NEW(f); RETURN f END New;
+ END O3bbHostNet.
+--- original/O3bbHostSqlDbOdbc.cp
++++ linux-amd64/O3bbHostSqlDbOdbc.cp
+@@ -96,7 +96,7 @@
+ 	Types := O3baseTypes,
+ 	HSqlDb := O3hostSqlDb,
+ 	SYSTEM,
+-	Ws := WinSql;
++	Ws := O3bbOdbc;
+ 
+ CONST
+ 	copyright* = Types.copyright;
+@@ -110,7 +110,7 @@
+ 	END;
+ 
+ 	Connection* = POINTER TO LIMITED RECORD (HSqlDb.Connection)
+-		connStr : POINTER TO ARRAY OF SHORTCHAR;		(* Connection-String, needed for Reconnect *)
++		connStr : POINTER TO ARRAY OF CHAR;		(* Connection-String, needed for Reconnect *)
+ 		factory : Factory;
+ 		dbc : Ws.HDBC;					(* Database Connection *)
+ 		ca1, ca2 : ARRAY 3 OF SET;		(* Cursor-Attributes, index determined by HSqlDb.ctXXX *)
+@@ -122,10 +122,12 @@
+ 		con : Connection;
+ 		stmt : Ws.HSTMT;			(* ODBC Statement Data-Structure *)
+ 		row : INTEGER;				(* The actual row *)
+-		columns : HSqlDb.Columns;	(* rs.Columns() *)
++		columns : HSqlDb.Columns; (* rs.Columns() *)
++        buffers: POINTER TO ARRAY OF POINTER TO ARRAY OF BYTE;
++        lengths: POINTER TO ARRAY OF LONGINT;
+ 	END;
+ 
+-VAR unix* : BOOLEAN;	(* TRUE = unixODBC, FALSE = Windows ODBC *)
++VAR unix* : BOOLEAN;	(* TRUE = legacy narrow SQL_C_CHAR fallback; FALSE = UTF-16 *)
+ 
+ PROCEDURE ColCp2Odbc (typ : INTEGER) : INTEGER;
+ (* CP-Type as defined in O3hostSqlDb --> ODBC SQL Data Type *)
+@@ -175,7 +177,7 @@
+ 		END
+ 	END ColOdbc2Cp;
+ 
+-PROCEDURE DiagLog (log : Log.Log; retcode, handleType : SHORTINT; handle : INTEGER);
++PROCEDURE DiagLog (log : Log.Log; retcode, handleType : SHORTINT; handle : SYSTEM.ADDRESS);
+ (* Write information obtained via GetDiagRec / GetDiagField into log *)
+ 	CONST proc = module + ".DiagLog";
+ 	VAR res, len, recNumber : SHORTINT;
+@@ -260,7 +262,7 @@
+ 	END Clear;
+ 
+ PROCEDURE (rs : ResultSet) Columns () : HSqlDb.Columns;
+-	VAR	i, colsize : INTEGER; res, nlen, typ, decdigits, nullable : SHORTINT;
++	VAR	i : INTEGER; colsize : LONGINT; res, nlen, typ, decdigits, nullable : SHORTINT;
+ 		name : ARRAY 8192 OF CHAR;		(* Name can be quite long, e.g. a complete subquery *)
+ 	BEGIN
+ 		ASSERT(rs.cols > 0,20);
+@@ -271,7 +273,7 @@
+ 				IF res # Ws.SQL_SUCCESS THEN rs.Diag(res) END;
+ 				rs.columns[i].name := Types.SpNew(name$);
+ 				rs.columns[i].typ := ColOdbc2Cp(typ);
+-				rs.columns[i].maxlen := colsize;
++				rs.columns[i].maxlen := SHORT(MIN(colsize,MAX(INTEGER)));
+ 			END;
+ 		END;
+ 		ASSERT(rs.cols = LEN(rs.columns),60);
+@@ -332,7 +334,7 @@
+ 	END Fetch;
+ 
+ PROCEDURE (rs : ResultSet) GetData (VAR arr : Types.StrArr; OUT blob : HSqlDb.Blob),NEW;
+-	VAR res, resD, lenD : SHORTINT; i, len, count : INTEGER; columns : HSqlDb.Columns;
++	VAR res, resD, lenD : SHORTINT; i, count : INTEGER; len : LONGINT; columns : HSqlDb.Columns;
+ 		buf : ARRAY 65536 OF CHAR; sbuf : ARRAY 65536 OF SHORTCHAR; bbuf : ARRAY 65536 OF BYTE;
+ 		sqlState : ARRAY 8 OF CHAR; nativeError : INTEGER; msg : ARRAY 1024 OF CHAR;
+ 		bb : HSqlDb.Blob; wr : Files.Writer;
+@@ -345,21 +347,22 @@
+ 				count := 0;
+ 				IF (rs.columns[i].typ = HSqlDb.typBlob) THEN NEW(bb); bb.file := Files.factory.Temp(); wr := bb.file.WrNew() END;
+ 				REPEAT
++                    len := 0;
+ 					IF (rs.columns[i].typ = HSqlDb.typBlob) THEN
+ 						res := Ws.SQLGetData(rs.stmt, SHORT(i + 1), Ws.SQL_C_BINARY, SYSTEM.ADR(bbuf), LEN(bbuf), len);
+-						IF (len > 0) OR (len = Ws.SQL_NO_TOTAL) THEN
++						IF ((res = Ws.SQL_SUCCESS) OR (res = Ws.SQL_SUCCESS_WITH_INFO)) & ((len > 0) OR (len = Ws.SQL_NO_TOTAL)) THEN
+ 							IF (len = Ws.SQL_NO_TOTAL) OR (len > LEN(bbuf)) THEN len := LEN(bbuf) END;
+-							wr.Block(bbuf,0,len)
++							wr.Block(bbuf,0,SHORT(len))
+ 						END
+ 					ELSE
+ 						IF ~unix THEN
+ 							(** not supported by unixODBC 2.2.12 *)
+-							res := Ws.SQLGetData(rs.stmt, SHORT(i + 1), Ws.SQL_C_WCHAR, SYSTEM.ADR(buf), LEN(buf), len);
++							res := Ws.SQLGetData(rs.stmt, SHORT(i + 1), Ws.SQL_C_WCHAR, SYSTEM.ADR(buf), SIZE(CHAR)*LEN(buf), len);
+ 						ELSE
+ 							res := Ws.SQLGetData(rs.stmt, SHORT(i + 1), Ws.SQL_C_CHAR, SYSTEM.ADR(sbuf), LEN(sbuf), len);
+ 							buf := sbuf$;
+ 						END;
+-						IF (len > 0) OR (len = Ws.SQL_NO_TOTAL) THEN Types.SpAppend(arr[i],buf) END;
++						IF ((res = Ws.SQL_SUCCESS) OR (res = Ws.SQL_SUCCESS_WITH_INFO)) & ((len > 0) OR (len = Ws.SQL_NO_TOTAL)) THEN Types.SpAppend(arr[i],buf) END;
+ 					END;
+ 					IF res = Ws.SQL_SUCCESS_WITH_INFO THEN
+ 						resD := Ws.SQLGetDiagRecW(Ws.SQL_HANDLE_STMT,rs.stmt,1,sqlState,nativeError,msg,LEN(msg),lenD);
+@@ -400,7 +403,7 @@
+ 
+ PROCEDURE (rs : ResultSet) Rows () : INTEGER;
+ (* Try to determine the rows *)
+-	VAR res : SHORTINT; rows : INTEGER;
++	VAR res : SHORTINT; rows : LONGINT;
+ 	BEGIN
+ 		IF Ws.SQL_CA1_ABSOLUTE IN rs.con.ca1[rs.cursorType] THEN
+ 			res := Ws.SQLFetchScroll(rs.stmt, Ws.SQL_FETCH_LAST, 0);
+@@ -419,7 +422,7 @@
+ 							res := Ws.SQLFetchScroll(rs.stmt, Ws.SQL_FETCH_NEXT, 0);
+ 						END;
+ 					END;
+-					RETURN rows
++					RETURN SHORT(MIN(rows,MAX(INTEGER)))
+ 				END
+ 			ELSIF res # Ws.SQL_NO_DATA THEN rs.Diag(res)
+ 			END
+@@ -487,6 +490,7 @@
+ 	CONST proc = module + ".Connection.ExecBlob";
+ 	VAR rs : ResultSet; res, cols, p : SHORTINT; ct, len : INTEGER; blobAnchor : HSqlDb.Blob;
+ 		bbuf : POINTER TO ARRAY OF BYTE; rd : Files.Reader;
++        count: INTEGER;
+ 	BEGIN
+ 		ASSERT(cursorType IN {HSqlDb.ctForwardOnly .. HSqlDb.ctDynamic},20);
+ 		IF statement # "" THEN
+@@ -518,14 +522,17 @@
+ 					IF res # Ws.SQL_SUCCESS THEN rs.Diag(res);
+ 						Log.Warn(proc + " Prepare","failed: " + statement);
+ 					ELSE
+-						blobAnchor := blob; p := 1;
++						blobAnchor := blob; p := 1; count := 0;
++                        WHILE blob # NIL DO INC(count); blob := blob.Next() END;
++                        blob := blobAnchor; NEW(rs.buffers,count+1); NEW(rs.lengths,count+1);
+ 						WHILE (blob # NIL) & (res = Ws.SQL_SUCCESS) DO
+ 							IF blob.file = NIL THEN len := 0 ELSE len := blob.file.Len() END;
+ 							IF len = 0 THEN NEW(bbuf,1)
+ 							ELSE NEW(bbuf,len); rd := blob.file.RdNew(); rd.Block(bbuf,0,LEN(bbuf),len);
+ 							END;
+-							res := Ws.SQLBindParameter(rs.stmt,p,Ws.SQL_PARAM_INPUT,Ws.SQL_C_BINARY,Ws.SQL_LONGVARBINARY,
+-											len,0,SYSTEM.ADR(bbuf^),len,len);
++							rs.buffers[p] := bbuf; rs.lengths[p] := len;
++                            res := Ws.SQLBindParameter(rs.stmt,p,Ws.SQL_PARAM_INPUT,Ws.SQL_C_BINARY,Ws.SQL_LONGVARBINARY,
++											len,0,SYSTEM.ADR(rs.buffers[p]^),len,rs.lengths[p]);
+ 							IF res # Ws.SQL_SUCCESS THEN rs.Diag(res) END;
+ 							INC(p); blob := blob.Next();
+ 						END;
+@@ -693,22 +700,22 @@
+ PROCEDURE (f : Factory) Connect (con : Connection) : BOOLEAN,NEW;
+ (* establish a connection  *)
+ 	VAR res, len : SHORTINT; i : INTEGER;
+-		inConnstr, outConnstr : ARRAY 1024 OF SHORTCHAR;
++		inConnstr, outConnstr : ARRAY 1024 OF CHAR;
+ 	BEGIN
+ 		ASSERT(con # NIL,20); ASSERT(con.dbc = Ws.SQL_NULL_HANDLE,21);
++        IF LEN(con.connStr$) >= LEN(inConnstr) THEN RETURN FALSE END;
+ 		res := Ws.SQLAllocHandle(Ws.SQL_HANDLE_DBC,f.env,con.dbc);
+ 		IF res # Ws.SQL_SUCCESS THEN f.Diag(res) END;
+ 		(* Set Connection attributes ... before doing the connect *)
+ 		(* No popping up Dialog-Boxes, we log statements *)
+-		res := Ws.SQLSetConnectAttr(con.dbc, Ws.SQL_QUIET_MODE, 0, 0);
+-		IF res # Ws.SQL_SUCCESS THEN con.Diag(res) END;
++		(* SQL_DRIVER_NOPROMPT is passed to SQLDriverConnect below. *)
+ 		(* No Auto-Commit *)
+ 		res := Ws.SQLSetConnectAttr(con.dbc, Ws.SQL_AUTOCOMMIT, Ws.SQL_AUTOCOMMIT_OFF, 0);
+ 		IF res # Ws.SQL_SUCCESS THEN con.Diag(res) END;
+ 		IF res = Ws.SQL_SUCCESS THEN
+ 			(* Connect to the Driver *)
+ 			inConnstr := con.connStr$;
+-			res := Ws.SQLDriverConnect(con.dbc, 0, inConnstr, Ws.SQL_NTS, outConnstr, LEN(outConnstr), len, Ws.SQL_DRIVER_NOPROMPT);
++			res := Ws.SQLDriverConnectW(con.dbc, 0, inConnstr, Ws.SQL_NTS, outConnstr, LEN(outConnstr), len, Ws.SQL_DRIVER_NOPROMPT);
+ 			IF res # Ws.SQL_SUCCESS THEN con.Diag(res) END;
+ 			(* There are lot of reasons why the DriverConnect can fail, unreachable server, wrong user / pw and so on *)
+ 			IF res = Ws.SQL_SUCCESS_WITH_INFO THEN res := Ws.SQL_SUCCESS END;
+@@ -764,7 +771,7 @@
+ 			NEW(con);
+ 			con.log := f.log;
+ 			NEW(con.connStr,LEN(connectionString$) + 1);
+-			con.connStr^ := SHORT(connectionString$);
++			con.connStr^ := connectionString$;
+ 			con.factory := f;
+ 			con.dbc := Ws.SQL_NULL_HANDLE;
+ 			con.reconnect := FALSE;
+@@ -838,6 +845,9 @@
+ 		RETURN f;
+ 	END New;
+ 
++PROCEDURE Install*;
++BEGIN IF HSqlDb.Get("ODBC") = NIL THEN HSqlDb.Add(New(),"ODBC") END END Install;
++
+ BEGIN
+-	unix := TRUE;	(* Try to find other determinations *)
++	unix := FALSE; (* Modern unixODBC supports SQL_C_WCHAR. *)
+ END O3bbHostSqlDbOdbc.
+--- original/O3bbHostUtil.cp
++++ linux-amd64/O3bbHostUtil.cp
+@@ -31,7 +31,7 @@
+ *)
+ IMPORT
+ 	Kernel,
+-	WinApi,
++	Libc := LinLibc,
+ 	Dates := O3baseDates,
+ 	O3hostUtil,
+ 	StdLog;
+@@ -45,29 +45,20 @@
+ 
+ 	Log = POINTER TO RECORD (O3hostUtil.Log) END;
+ 
+-PROCEDURE (c : Clock) Win2Stamp(IN w : WinApi.SYSTEMTIME; OUT s : Dates.Stamp),NEW;
+-	BEGIN
+-		s.year := w.wYear; s.month := w.wMonth; s.day := w.wDay;
+-		s.hour := w.wHour; s.minute := w.wMinute; s.second := w.wSecond;
+-		s.msec := w.wMilliseconds;
+-	END Win2Stamp;
+-
+-PROCEDURE (c : Clock) Local (OUT s : Dates.Stamp);
+-	VAR w : WinApi.SYSTEMTIME;
+-	BEGIN
+-		WinApi.GetLocalTime(w);
+-		c.Win2Stamp(w,s);
+-		ASSERT(s.Valid(),60);
+-	END Local;
+-
+-PROCEDURE (c : Clock) Utc (OUT s : Dates.Stamp);
+-	VAR w : WinApi.SYSTEMTIME;
+-	BEGIN
+-		WinApi.GetSystemTime(w);
+-		c.Win2Stamp(w,s);
+-		ASSERT(s.Valid(),60);
+-	END Utc;
+-
++PROCEDURE Stamp(utc: BOOLEAN; OUT s: Dates.Stamp);
++    VAR t: Libc.timespec_t; tm: Libc.tm; r: INTEGER;
++    BEGIN
++        r := Libc.clock_gettime(Libc.CLOCK_REALTIME,t); ASSERT(r = 0,100);
++        IF utc THEN tm := Libc.gmtime(t.tv_sec) ELSE tm := Libc.localtime(t.tv_sec) END;
++        ASSERT(tm # NIL,101);
++        s.year := tm.tm_year + 1900; s.month := tm.tm_mon + 1; s.day := tm.tm_mday;
++        s.hour := tm.tm_hour; s.minute := tm.tm_min; s.second := tm.tm_sec;
++        s.msec := SHORT(t.tv_nsec DIV 1000000)
++    END Stamp;
++PROCEDURE (c: Clock) Local(OUT s: Dates.Stamp);
++    BEGIN Stamp(FALSE,s) END Local;
++PROCEDURE (c: Clock) Utc(OUT s: Dates.Stamp);
++    BEGIN Stamp(TRUE,s) END Utc;
+ PROCEDURE (c : Clock) Ticks () : LONGINT;
+ 	BEGIN
+ 		(* Kernel uses WinApi.GetTickCount() and handles 32bit Wrap around after 49,7 days *)
+--- original/O3bbOdbc.cp
++++ linux-amd64/O3bbOdbc.cp
+@@ -0,0 +1,133 @@
++(* GPLv3
++	Copyright (C) 1998 - 2009, Werner Braun,
++			O³ Software GmbH & Co. KG, Germany
++			http://www.o3-software.de
++
++	This program is free software: you can redistribute it and/or modify
++	it under the terms of the GNU General Public License as published by
++	the Free Software Foundation, either version 3 of the License, or
++	(at your option) any later version.
++
++	This program is distributed in the hope that it will be useful,
++	but WITHOUT ANY WARRANTY; without even the implied warranty of
++	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++	GNU General Public License for more details.
++
++	You should have received a copy of the GNU General Public License
++	along with this program.  If not, see <http://www.gnu.org/licenses/>.
++*)
++
++MODULE O3bbOdbc ["libodbc.so.2"];
++(* unixODBC LP64: SQLHANDLE and SQLLEN/SQLULEN are 64 bits; SQLINTEGER is 32 bits.
++   SQLWCHAR is 16 bits in the standard unixODBC build. *)
++IMPORT SYSTEM;
++CONST
++SQL_INVALID_HANDLE* = -2;
++SQL_ERROR* = -1;
++SQL_SUCCESS* = 0;
++SQL_SUCCESS_WITH_INFO* = 1;
++SQL_NO_DATA* = 100;
++SQL_CHAR* = 1;
++SQL_WCHAR* = -8;
++SQL_NUMERIC* = 2;
++SQL_DECIMAL* = 3;
++SQL_INTEGER* = 4;
++SQL_SMALLINT* = 5;
++SQL_FLOAT* = 6;
++SQL_REAL* = 7;
++SQL_DOUBLE* = 8;
++SQL_VARCHAR* = 12;
++SQL_WVARCHAR* = -9;
++SQL_C_CHAR* = 1;
++SQL_C_WCHAR* = -8;
++SQL_NTS* = -3;
++SQL_CLOSE* = 0;
++SQL_COMMIT* = 0;
++SQL_ROLLBACK* = 1;
++SQL_CD_TRUE* = 1;
++SQL_ATTR_CONNECTION_DEAD* = 1209;
++SQL_DATE* = 9;
++SQL_TIME* = 10;
++SQL_TIMESTAMP* = 11;
++SQL_LONGVARCHAR* = -1;
++SQL_WLONGVARCHAR* = -10;
++SQL_BINARY* = -2;
++SQL_VARBINARY* = -3;
++SQL_LONGVARBINARY* = -4;
++SQL_BIGINT* = -5;
++SQL_TINYINT* = -6;
++SQL_BIT* = -7;
++SQL_TYPE_DATE* = 91;
++SQL_TYPE_TIME* = 92;
++SQL_TYPE_TIMESTAMP* = 93;
++SQL_C_BINARY* = -2;
++SQL_DRIVER_NOPROMPT* = 0;
++SQL_NO_TOTAL* = -4;
++SQL_DBMS_NAME* = 17;
++SQL_DBMS_VER* = 18;
++SQL_CURSOR_TYPE* = 6;
++SQL_ROW_NUMBER* = 14;
++SQL_CURSOR_FORWARD_ONLY* = 0;
++SQL_CURSOR_DYNAMIC* = 2;
++SQL_CURSOR_STATIC* = 3;
++SQL_AUTOCOMMIT* = 102;
++SQL_QUIET_MODE* = 111;
++SQL_AUTOCOMMIT_OFF* = 0;
++SQL_FETCH_NEXT* = 1;
++SQL_FETCH_FIRST* = 2;
++SQL_FETCH_LAST* = 3;
++SQL_FETCH_ABSOLUTE* = 5;
++SQL_PARAM_INPUT* = 1;
++SQL_HANDLE_ENV* = 1;
++SQL_HANDLE_DBC* = 2;
++SQL_HANDLE_STMT* = 3;
++SQL_IS_INTEGER* = -6;
++SQL_NULL_HANDLE* = 0;
++SQL_ATTR_ODBC_VERSION* = 200;
++SQL_OV_ODBC3* = 3;
++SQL_PRESERVE_CURSORS* = 1204;
++SQL_PC_ON* = 1;
++SQL_DYNAMIC_CURSOR_ATTRIBUTES1* = 144;
++SQL_DYNAMIC_CURSOR_ATTRIBUTES2* = 145;
++SQL_FORWARD_ONLY_CURSOR_ATTRIBUTES1* = 146;
++SQL_FORWARD_ONLY_CURSOR_ATTRIBUTES2* = 147;
++SQL_STATIC_CURSOR_ATTRIBUTES1* = 167;
++SQL_STATIC_CURSOR_ATTRIBUTES2* = 168;
++SQL_CA1_NEXT* = 0;
++SQL_CA1_ABSOLUTE* = 1;
++TYPE
++    PTR* = SYSTEM.ADDRESS;
++    HENV* = SYSTEM.ADDRESS;
++    HDBC* = SYSTEM.ADDRESS;
++    HSTMT* = SYSTEM.ADDRESS;
++    HWND* = SYSTEM.ADDRESS;
++    PSTR* = POINTER [untagged] TO ARRAY [untagged] OF SHORTCHAR;
++    PWSTR* = POINTER [untagged] TO ARRAY [untagged] OF CHAR;
++    RETCODE* = SHORTINT;
++PROCEDURE [ccall] SQLAllocHandle* (hadletype: SHORTINT; henv: HENV; VAR [nil] phdbc: HDBC): RETCODE;
++PROCEDURE [ccall] SQLDescribeColW* (hstmt: HSTMT; icol: SHORTINT; szColName: PWSTR; cbColNameMax: SHORTINT; VAR [nil] pcbColName: SHORTINT; VAR [nil] pfSqlType: SHORTINT; VAR [nil] pcbColDef: LONGINT; VAR [nil] pibScale: SHORTINT; VAR [nil] pfNullable: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLDisconnect* (hdbc: HDBC): RETCODE;
++PROCEDURE [ccall] SQLGetDiagRecW* (handletype: SHORTINT; hstmt: HSTMT; recnumber: SHORTINT; szSqlState: PWSTR; VAR [nil] pfNativeError: INTEGER; szErrorMsg: PWSTR; cbErrorMsgMax: SHORTINT; VAR [nil] pcbErrorMsg: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLExecute* (hstmt: HSTMT): RETCODE;
++PROCEDURE [ccall] SQLFreeStmt* (hstmt: HSTMT; fOption: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLFreeHandle* (handletype: SHORTINT; henv: HENV): RETCODE;
++PROCEDURE [ccall] SQLNumResultCols* (hstmt: HSTMT; VAR [nil] pccol: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLPrepareW* (hstmt: HSTMT; szSqlStr: PWSTR; cbSqlStr: INTEGER): RETCODE;
++PROCEDURE [ccall] SQLEndTran* (hadletype: SHORTINT; hdbc: HDBC; fType: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLColumns* (hstmt: HSTMT; szTableQualifier: PSTR; cbTableQualifier: SHORTINT; szTableOwner: PSTR; cbTableOwner: SHORTINT; szTableName: PSTR; cbTableName: SHORTINT; szColumnName: PSTR; cbColumnName: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLDriverConnect* (hdbc: HDBC; hwnd: HWND; szConnStrIn: PSTR; cbConnStrIn: SHORTINT; szConnStrOut: PSTR; cbConnStrOutMax: SHORTINT; VAR [nil] pcbConnStrOut: SHORTINT; fDriverCompletion: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLDriverConnectW* (hdbc: HDBC; hwnd: HWND; szConnStrIn: PWSTR; cbConnStrIn: SHORTINT; szConnStrOut: PWSTR; cbConnStrOutMax: SHORTINT; VAR [nil] pcbConnStrOut: SHORTINT; fDriverCompletion: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLGetConnectAttr* (connectionHandle: HDBC; attribute : INTEGER; valuePtr : PTR; bufferLength : INTEGER; VAR [nil] stringLengthPtr : INTEGER) : RETCODE;
++PROCEDURE [ccall] SQLGetData* (hstmt: HSTMT; icol: SHORTINT; fCType: SHORTINT; rgbValue: PTR; cbValueMax: LONGINT; VAR [nil] pcbValue: LONGINT): RETCODE;
++PROCEDURE [ccall] SQLGetInfo* (hdbc: HDBC; fInfoType: SHORTINT; rgbInfoValue: PTR; cbInfoValueMax: SHORTINT; VAR [nil] pcbInfoValue: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLGetInfoW* (hdbc: HDBC; fInfoType: SHORTINT; rgbInfoValue: PTR; cbInfoValueMax: SHORTINT; VAR [nil] pcbInfoValue: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLSetConnectAttr* (hdbc: HDBC; fOption: INTEGER; vParam: SYSTEM.ADDRESS; stringlength: INTEGER): RETCODE;
++PROCEDURE [ccall] SQLSetStmtAttr* (hstmt: HSTMT; fOption: INTEGER; vParam: SYSTEM.ADDRESS; stringlength: INTEGER): RETCODE;
++PROCEDURE [ccall] SQLGetStmtAttr* (hstmt: HSTMT; attribute: INTEGER; valuepointer: PTR; bufferlength: INTEGER; 
++											VAR [nil] stringlengthptr: INTEGER): RETCODE;
++PROCEDURE [ccall] SQLSetEnvAttr* (environment: HENV; attribute: INTEGER; valuepointer: PTR; stringlength: INTEGER): RETCODE;
++PROCEDURE [ccall] SQLTables* (hstmt: HSTMT; szTableQualifier: PSTR; cbTableQualifier: SHORTINT; szTableOwner: PSTR; cbTableOwner: SHORTINT; szTableName: PSTR; cbTableName: SHORTINT; szTableType: PSTR; cbTableType: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLFetchScroll* (hstmt: HSTMT; fetchOrientation: SHORTINT; fetchOffset: LONGINT): RETCODE;
++PROCEDURE [ccall] SQLPrimaryKeys* (hstmt: HSTMT; szTableQualifier: PSTR; cbTableQualifier: SHORTINT; szTableOwner: PSTR; cbTableOwner: SHORTINT; szTableName: PSTR; cbTableName: SHORTINT): RETCODE;
++PROCEDURE [ccall] SQLBindParameter* (hstmt: HSTMT; ipar: SHORTINT; fParamType: SHORTINT; fCType: SHORTINT; fSqlType: SHORTINT; cbColDef: LONGINT; ibScale: SHORTINT; rgbValue: PTR; cbValueMax: LONGINT; VAR [nil] pcbValue: LONGINT): RETCODE;
++END O3bbOdbc.
+--- original/O3bbPosix.cp
++++ linux-amd64/O3bbPosix.cp
+@@ -0,0 +1,24 @@
++(* GPLv3
++	Copyright (C) 1998 - 2009, Werner Braun,
++			O³ Software GmbH & Co. KG, Germany
++			http://www.o3-software.de
++
++	This program is free software: you can redistribute it and/or modify
++	it under the terms of the GNU General Public License as published by
++	the Free Software Foundation, either version 3 of the License, or
++	(at your option) any later version.
++
++	This program is distributed in the hope that it will be useful,
++	but WITHOUT ANY WARRANTY; without even the implied warranty of
++	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++	GNU General Public License for more details.
++
++	You should have received a copy of the GNU General Public License
++	along with this program.  If not, see <http://www.gnu.org/licenses/>.
++*)
++
++MODULE O3bbPosix ["libc.so.6"];
++IMPORT SYSTEM, N := LinNet;
++PROCEDURE [ccall] accept4*(fd: INTEGER; VAR a: N.sockaddr; VAR n: INTEGER; flags: INTEGER): INTEGER;
++PROCEDURE [ccall] usleep*(microseconds: INTEGER): INTEGER;
++END O3bbPosix.
+--- original/O3bbStartup.cp
++++ linux-amd64/O3bbStartup.cp
+@@ -58,7 +58,7 @@
+ 	O3bbHostNet,
+ 	O3bbHostReflect,
+ 	O3bbHostUtil,
+- 	O3bbHostSqlDbOdbc,
++
+ 	O3bbMeta;
+ 
+ CONST
+@@ -191,7 +191,7 @@
+ 	HFiles.Set(O3bbHostFiles.New()); Files.Set(HFiles.factory);
+ 	HNet.Set(O3bbHostNet.New());
+ 	HReflect.Set(O3bbHostReflect.New());
+-	HSqlDb.Add(O3bbHostSqlDbOdbc.New(),"ODBC");
++
+ 	HUtil.ClockSet(O3bbHostUtil.ClockNew());
+ 	HUtil.OutSet(O3bbHostUtil.LogNew());
+ 	HUtil.ErrSet(O3bbHostUtil.LogNew());
+--- original/O3bbWebDispatcher.cp
++++ linux-amd64/O3bbWebDispatcher.cp
+@@ -126,7 +126,7 @@
+ 	END ActionStart;
+ 
+ BEGIN
+-	IF ~O3bbConfig.developer THEN Kernel.LoadMod("O3bbDebug") END;
++	(* Use native BlackBox AMD64 trap viewer. *)
+ CLOSE
+ 	ActionStop
+ END O3bbWebDispatcher.
+--- original/O3bbWebServer.cp
++++ linux-amd64/O3bbWebServer.cp
+@@ -47,8 +47,7 @@
+ 	Strings := O3baseStrings,
+ 	HUtil := O3hostUtil,
+ 	WebServer := O3stdWebServer,
+-	O3bbConfig,
+-	O3bbWin;
++	O3bbConfig;
+ 
+ CONST
+ 	copyright* = Strings.copyright;
+@@ -141,8 +140,8 @@
+ 	BEGIN
+ 		IF action # NIL THEN
+ 			Strings.IntToStr(port,num);
+-			IF (addr # "0.0.0.0") THEN O3bbWin.ShellExec("http://" + addr + ":" + num)
+-			ELSE O3bbWin.ShellExec("http://127.0.0.1:" + num)
++			IF (addr # "0.0.0.0") THEN Dialog.OpenExternal("http://" + addr + ":" + num)
++			ELSE Dialog.OpenExternal("http://127.0.0.1:" + num)
+ 			END
+ 		ELSE
+ 			IF HUtil.out # NIL THEN
+@@ -157,7 +156,7 @@
+ 	END Guard;
+ 
+ BEGIN
+-	IF ~O3bbConfig.developer THEN Kernel.LoadMod("O3bbDebug") END;
++	(* Use native BlackBox AMD64 trap viewer. *)
+ 	profile := 0;
+ CLOSE
+ 	ActionStop
+--- original/O3stdWebUtil.cp
++++ linux-amd64/O3stdWebUtil.cp
+@@ -144,6 +144,7 @@
+ 			(* General-Header *)
+ 			rs.cacheControl := cacheControl$;
+ 			(* File modification Date *)
++			HFiles.SplitPath(pathAndName,path,name);
+ 			fi := HFiles.factory.FileList(path);
+ 			Strings.Lower(name);
+ 			IF fi # NIL THEN str := fi.name$; Strings.Lower(str) END;
+@@ -153,7 +154,7 @@
+ 			END;
+ 			IF (fi # NIL) THEN rs.lastModified := fi.modified END;
+ 			(* Data *)
+-			HFiles.SplitPath(pathAndName,path,name); HFiles.SplitFileName(name,prefix,suffix);
++			HFiles.SplitFileName(name,prefix,suffix);
+ 			Wu.ContentTypeGet(suffix,rs.contentType);
+ 			rs.body := file; rs.contentLength := file.Len();
+ 			RETURN rs
