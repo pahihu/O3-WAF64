@@ -42,6 +42,9 @@ Build and run the original movie application using the commands in
 [Tests/JVM/README.md](Tests/JVM/README.md). The shared build tests the
 original configuration and startup, authentication, and movie CRUD over
 loopback HTTP. It restarts the JVM to check the on-disk object store.
+The [headless BlackBox command interpreter](Tests/JVM/README.md#blackbox-command-interpreter)
+supports parameterized commands and command lists through Dialog.Call,
+configuration files and a console launcher.
 The [optional JDBC configuration](Tests/JVM/README.md#use-a-sql-database)
 uses the original SQL object store with MySQL, MariaDB,
 [PostgreSQL](Tests/JVM/README.md#use-postgresql-with-pgjdbc), or an

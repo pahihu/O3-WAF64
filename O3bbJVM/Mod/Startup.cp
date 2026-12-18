@@ -23,13 +23,14 @@ IMPORT HFiles := O3hostFiles, HNet := O3hostNet, HUtil := O3hostUtil,
   Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect,
   O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer, O3bbHostSqlDbJdbc,
   O3bbWebDispatcher, O3bbWebClient,
-  O3stdFiles, O3baseTypes, O3bbMeta, Meta, JL := java_lang;
+  O3stdFiles, O3baseTypes, O3bbMeta, Meta, Dialog, StdInterpreter, JL := java_lang;
 CONST copyright* = O3bbHostUtil.copyright; license* = O3bbHostUtil.license;
 VAR initialized-: BOOLEAN;
 
 PROCEDURE InitHosts*;
 BEGIN
   IF ~initialized THEN
+    StdInterpreter.Install;
     HFiles.Set(O3bbHostFiles.New());
     HReflect.Set(O3bbHostReflect.New());
     (* Keep O3baseFiles.memFactory for anonymous framework blobs while
@@ -44,7 +45,7 @@ BEGIN
 END InitHosts;
 
 PROCEDURE Config*(IN path: ARRAY OF CHAR);
-  VAR c: O3stdFiles.Config; i: INTEGER; item: Meta.Item; key: JL.String; name: Meta.Name;
+  VAR c: O3stdFiles.Config; i,res: INTEGER; item: Meta.Item; key: JL.String; name: Meta.Name;
 BEGIN
   InitHosts;
   IF ~HFiles.factory.FileExists(path) THEN RETURN END;
@@ -52,10 +53,11 @@ BEGIN
   IF c.key = NIL THEN RETURN END;
   FOR i := 0 TO LEN(c.key)-1 DO
     key := MKSTR(c.key[i]$);
-    IF key.endsWith(MKSTR("()")) THEN key := key.substring(0,key.length()-2) END;
     Meta.Copy(key,name); Meta.LookupPath(name,item);
-    IF item.obj = Meta.procObj THEN
-      IF ~item.Call() THEN Log.Error("O3bbStartup.Config","command failed: " + name$) END
+    IF (item.obj = Meta.procObj) OR (key.indexOf(ORD("(")) >= 0) OR
+       (key.indexOf(ORD(";")) >= 0) THEN
+      Dialog.Call(c.key[i],"configuration command failed",res);
+      IF res # 0 THEN HALT(100) END
     ELSIF (item.obj IN {Meta.varObj,Meta.fieldObj}) & (item.vis = Meta.exported) THEN
       O3bbMeta.PutVal(item,c.val[i])
     ELSE

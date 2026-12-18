@@ -19,6 +19,7 @@ TYPE
     q: JL.String
   END;
   Names* = POINTER TO ARRAY OF JL.String;
+  Arguments* = POINTER TO ARRAY OF JL.Object;
 VAR props: JU.Properties;
 
 PROCEDURE Get(prefix, q: JL.String): JL.String;
@@ -215,6 +216,109 @@ BEGIN
   args := NIL; ignored := i.command.invoke(NIL,args);
   RETURN TRUE
 END Call;
+
+(* The command interpreter gets its formal types from CP symbols, not
+   JVM method visibility or erased parameter types. *)
+PROCEDURE Convert(arg: JL.Object; formal: JL.String; OUT value: JL.Object;
+                  OUT javaType: JL.String): BOOLEAN;
+  VAR k,n,i: INTEGER; r: REAL; f: SHORTREAL; str: JL.String; chars: POINTER TO ARRAY OF CHAR;
+BEGIN
+  value := NIL; javaType := NIL;
+  IF formal.equals(MKSTR("CHAR_ARRAY")) THEN
+    javaType := MKSTR("[C");
+    IF arg IS JL.String THEN
+      str := arg(JL.String); NEW(chars,str.length()+1);
+      FOR i := 0 TO str.length()-1 DO chars[i] := str.charAt(i) END;
+      value := chars;
+      RETURN TRUE
+    END;
+    RETURN FALSE
+  END;
+  k := Kind(formal);
+  IF (k = boolTyp) & (arg IS JL.Boolean) THEN
+    javaType := MKSTR("boolean"); value := arg; RETURN TRUE
+  END;
+  IF arg IS JL.Integer THEN
+    n := arg(JL.Integer).intValue();
+    CASE k OF
+    | byteTyp:
+      IF (n < MIN(BYTE)) OR (n > MAX(BYTE)) THEN RETURN FALSE END;
+      javaType := MKSTR("byte"); value := JL.Byte.valueOf(SHORT(SHORT(n)))
+    | sIntTyp:
+      IF (n < MIN(SHORTINT)) OR (n > MAX(SHORTINT)) THEN RETURN FALSE END;
+      javaType := MKSTR("short"); value := JL.Short.valueOf(SHORT(n))
+    | intTyp: javaType := MKSTR("int"); value := arg
+    | longTyp: javaType := MKSTR("long"); value := JL.Long.valueOf(LONG(n))
+    | realTyp: javaType := MKSTR("double"); value := JL.Double.valueOf(n)
+    | sRealTyp:
+      r := n; f := SHORT(r);
+      IF LONG(f) # r THEN RETURN FALSE END;
+      javaType := MKSTR("float"); value := JL.Float.valueOf(f)
+    ELSE RETURN FALSE
+    END;
+    RETURN TRUE
+  END;
+  IF arg IS JL.Double THEN
+    r := arg(JL.Double).doubleValue();
+    IF k = realTyp THEN javaType := MKSTR("double"); value := arg; RETURN TRUE END;
+    IF k = sRealTyp THEN
+      f := SHORT(r);
+      IF LONG(f) # r THEN RETURN FALSE END;
+      javaType := MKSTR("float"); value := JL.Float.valueOf(f); RETURN TRUE
+    END
+  END;
+  RETURN FALSE
+END Convert;
+
+PROCEDURE Invoke*(IN module, proc: ARRAY OF CHAR; args: Arguments; count: INTEGER): INTEGER;
+  VAR m,p,s: JL.String; formal, types: Names; values: Arguments;
+      methods: POINTER TO ARRAY OF JR.Method; params: POINTER TO ARRAY OF JL.Class;
+      c: JL.Class; method: JR.Method; i,j: INTEGER; ok: BOOLEAN; ignored: JL.Object;
+BEGIN
+  m := MKSTR(module$); p := MKSTR(proc$);
+  IF Get(MKSTR("M."),m) = NIL THEN RETURN 1 END;
+  s := Get(MKSTR("P."),m.concat(MKSTR(".")).concat(p));
+  IF s = NIL THEN RETURN 7 END;
+  IF s.equals(MKSTR("!")) THEN RETURN 26 END;
+  IF (count < 0) OR (count > LEN(args)) THEN RETURN 26 END;
+  formal := NIL;
+  IF s.length() = 0 THEN
+    IF count # 0 THEN RETURN 26 END
+  ELSE
+    formal := s.split(MKSTR(","));
+    IF LEN(formal) # count THEN RETURN 26 END
+  END;
+  NEW(types,count); NEW(values,count);
+  FOR i := 0 TO count-1 DO
+    IF ~Convert(args[i],formal[i],values[i],types[i]) THEN RETURN 26 END
+  END;
+  c := ModuleClass(m); methods := c.getMethods();
+  FOR i := 0 TO LEN(methods)-1 DO
+    method := methods[i];
+    IF method.getName().equals(p) & JR.Modifier.isStatic(method.getModifiers()) &
+        method.getReturnType().getName().equals(MKSTR("void")) THEN
+      params := method.getParameterTypes();
+      IF LEN(params) = count THEN
+        ok := TRUE;
+        FOR j := 0 TO count-1 DO
+          IF ~params[j].getName().equals(types[j]) THEN ok := FALSE END
+        END;
+        IF ok THEN
+          ignored := method.invoke(NIL,values); RETURN 0
+        END
+      END
+    END
+  END;
+  RETURN 26
+RESCUE (x)
+  (* A trap in the invoked CP command is not a syntax/type error. *)
+  IF x IS JR.InvocationTargetException THEN
+    IF x(JR.InvocationTargetException).getCause() IS JL.Exception THEN
+      THROW(x(JR.InvocationTargetException).getCause()(JL.Exception))
+    END
+  END;
+  THROW(x)
+END Invoke;
 
 PROCEDURE AllNames(q: JL.String): JL.String;
   VAR own, base: JL.String;

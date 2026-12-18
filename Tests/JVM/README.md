@@ -42,14 +42,57 @@ The loader reads `ConfigPre.txt`, `Config.txt`, then `ConfigPost.txt`
 from the working directory. When there is no top-level `ConfigPost.txt`,
 it uses the supplied `App/ConfigPost.txt` to call `AppStartup.Start`.
 Use the original `key value` syntax for exported variables and
-`Module.Command` or `Module.Command()` for exported parameterless commands.
+`Module.Command`, `Module.Command()` or `Module.Command(arguments)`
+for exported procedures. Use semicolons for command lists.
 The JVM loader supports variable and array paths, and uses the original
-configuration parser for comments and quoted values. BlackBox interpreter
-expressions and command arguments are outside this compatibility layer.
+configuration parser for comments and quoted values. Enclose a command
+key containing whitespace or # in the opposite quote character to any
+strings in the command.
 To choose a single port, for example, put the following in `Config.txt`.
 
     AppStartup.httpPort 8080
     AppStartup.httpPortMax 8080
+
+## BlackBox command interpreter
+
+After the shared build, execute a trusted local operator command from the
+demo working directory:
+
+    java -Djava.awt.headless=true -cp "../jvm/classes:$JROOT/libs" CP.O3bbCommand.O3bbCommand 'O3bbStartup.ConfigStd; AppStartup.Run(30)'
+
+This explicitly reads the standard configuration, starts the original
+application, serves for 30 seconds, then shuts down. Unlike the normal
+movie launcher, the command launcher does not read startup configuration
+implicitly. It initializes the host adapters and exits after the command
+list finishes. The process returns the interpreter error code on an
+invalid command.
+
+From CP code, import Dialog and StdInterpreter, call StdInterpreter.Install
+(or O3bbStartup.InitHosts), then use Dialog.Call(command, errorMessage, res).
+An empty errorMessage suppresses diagnostics. The interpreter supports:
+
+- Qualified exported standalone procedures without a return value;
+  optional parentheses and ordered semicolon-separated calls.
+- Signed decimal INTEGER literals, uppercase hexadecimal with H suffix
+  (e.g. 0FFFFFFFFH = -1), and radix notation such as 101%2.
+- Decimal real literals (e.g. 1.25), TRUE and FALSE, and single, double
+  or backtick quoted strings, including Unicode and separators.
+- Checked conversion of integer literals to BYTE, SHORTINT, LONGINT,
+  REAL and exactly representable SHORTREAL; real literals to REAL or
+  exactly representable SHORTREAL; strings to value/IN ARRAY OF CHAR.
+
+VAR/OUT parameters, results, record methods, SET and CHAR literals,
+general CP expressions and arbitrary Java members are not supported.
+Calls stop at the first error; preceding calls are not rolled back.
+Invoked procedure exceptions propagate. Error codes follow the original
+BlackBox interpreter (1 module not found, 7 command not found, 16 syntax
+error, 26 incompatible parameters, etc.). Limits: 100 arguments per call,
+254 characters per quoted string, 8190 characters on the shell launcher.
+GUI-specific view deposition, translated dialog messages, and native
+OCF loading are not part of this headless implementation.
+
+Commands are trusted administrative inputs; do not expose Dialog.Call
+or the command launcher to unauthenticated HTTP requests.
 
 ## Use a SQL database
 

@@ -268,7 +268,7 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
         compiler = prepare_compiler(gpcp, output, env)
         tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke", "HostNetSmoke", "HostFilesSmoke"))
     if stage == "shared":
-        tests.extend(("ServerSmoke", "DispatchSmoke", "ReflectSmoke", "AppReflectionSmoke"))
+        tests.extend(("ServerSmoke", "DispatchSmoke", "ReflectSmoke", "AppReflectionSmoke", "InterpreterSmoke"))
         if jdbc_driver:
             tests.append("JdbcSmoke")
     for test_name in tests:
@@ -276,7 +276,7 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
         source = test.read_text(encoding="utf-8")
         name, deps = header(source)
         modules[name] = (test, source, deps)
-    roots = tests + (["O3bbMovieDemo", "O3bbDispatcher"] if stage == "shared" else [])
+    roots = tests + (["O3bbMovieDemo", "O3bbDispatcher", "O3bbCommand"] if stage == "shared" else [])
     if stage in ("base", "shared"):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
@@ -330,10 +330,14 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
                   "HostFilesSmoke": "O3 JVM random access files OK",
                   "ReflectSmoke": "O3 JVM reflection OK",
                   "AppReflectionSmoke": "O3 JVM original application reflection OK",
+                  "InterpreterSmoke": "O3 JVM BlackBox command interpreter OK",
                   "JdbcSmoke": "O3 JVM JDBC metadata, Unicode, BLOBs, cursors and transactions OK"}[name]
         if result.returncode or marker not in result.stdout:
             raise RuntimeError(name + " failed")
     if stage == "shared":
+        from jvm_command_test import run_command
+        run_command(["java", "-Djava.awt.headless=true", "-cp", classpath,
+                     "CP.O3bbCommand.O3bbCommand"], ROOT / "App", env)
         from jvm_movie_test import run_movie
         run_movie(["java", "-Djava.awt.headless=true", "-cp", classpath,
                    "CP.O3bbMovieDemo.O3bbMovieDemo"], ROOT / "App", env)

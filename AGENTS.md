@@ -26,3 +26,8 @@
   preserve CP field visibility and types rather than infer them from Java
   primitive or array types. Keep bbmeta.properties on the runtime classpath.
   Run ReflectSmoke and AppReflectionSmoke with the existing HTTP tests.
+- Keep StdInterpreter's command grammar and checked argument conversion
+  compatible with the original BlackBox interpreter. Only exported CP
+  procedure signatures from jvm_meta.py authorize invocation; never
+  expose arbitrary Java reflection or HTTP-supplied command strings.
+  Run InterpreterSmoke alongside the shared test suite.

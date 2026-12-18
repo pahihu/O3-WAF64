@@ -12,6 +12,13 @@ Only exported fields are enumerated, including inherited fields;
 read-only fields are protected. Allocation is by qualified CP type name
 and excludes ABSTRACT and LIMITED types, as in the original adapter.
 Unknown names do not permit construction of arbitrary Java classes.
-This is not yet a complete BlackBox Meta implementation: module globals,
-commands, compilation dates, anonymous root arrays and types absent from
-exported symbols are not supported.
+Module globals and parameterless commands are supported by LookupPath.
+The headless command interpreter uses Meta.Invoke and separate procedure
+signature metadata from the same exported symbols. Dialog.cp supplies
+the original CallHook contract; StdInterpreter.cp implements its parser
+and installs the hook. O3bbStartup.InitHosts explicitly installs it on
+the JVM (which initializes classes lazily).
+
+This is not the complete BlackBox Meta or Dialog API. Individual parameter
+introspection, native addresses, dynamic OCF loading/unloading, GUI
+message localization and the Views deposit queue are not implemented.

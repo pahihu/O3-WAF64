@@ -16,8 +16,8 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
   advisory and do not exclude unrelated shared readers. File lengths are
   limited to MAX(INTEGER) by the existing WAF interface.
 * Startup: explicit InitHosts and Shutdown. ConfigStd runs the shared
-  configuration parser and uses exported CP variables and parameterless
-  commands from BlackBoxJVM Meta. Anonymous blobs still use
+  configuration parser and uses exported CP variables and command lists through
+  BlackBoxJVM StdInterpreter and Dialog.Call. Anonymous blobs still use
   the original memory-file factory, since automatic disk-temp cleanup
   on dropped CP objects has not been ported.
 * WebServer: ActionNew/ActionStart/ActionStop, Cycle and explicit close,
@@ -30,6 +30,7 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
   launcher for routing HTTP to multiple backends.
 * WebClient: outbound HTTP requests with response and failure callbacks on
   the application cycle.
+* Command: one-shot operator command interpreter launcher.
 * MovieDemo: console launcher for the original AppStartup and AppMovies.
   It runs the standard startup files and drives the server until interrupted
   or the configured run time elapses.

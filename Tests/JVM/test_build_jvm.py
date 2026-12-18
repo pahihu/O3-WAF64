@@ -67,6 +67,9 @@ VAR
 PROCEDURE Start*();
 PROCEDURE Setter*(n : INTEGER);
 PROCEDURE Result*() : INTEGER;
+PROCEDURE Mixed*(IN  text : ARRAY OF CHAR;
+                  n : INTEGER);
+PROCEDURE Mutate*(VAR n : INTEGER);
 PROCEDURE (r:Child) Run*();
 
 END Demo.
@@ -83,6 +86,12 @@ END Demo.
         self.assertNotIn("C.Demo.Setter", props)
         self.assertNotIn("C.Demo.Result", props)
         self.assertNotIn("C.Demo.Run", props)
+        self.assertEqual(props["P.Demo.Start"], "")
+        self.assertEqual(props["P.Demo.Setter"], "INTEGER")
+        self.assertEqual(props["P.Demo.Mixed"], "CHAR_ARRAY,INTEGER")
+        self.assertEqual(props["P.Demo.Mutate"], "!")
+        self.assertEqual(props["P.Demo.Result"], "!")
+        self.assertNotIn("P.Demo.Run", props)
 
     def test_real_sources(self):
         modules = build.inventory()
