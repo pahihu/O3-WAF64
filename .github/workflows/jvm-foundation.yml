@@ -1,0 +1,32 @@
+name: JVM foundation
+on:
+  push:
+    branches: [jvm-port]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['8', '11', '17']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/checkout@v4
+        with:
+          repository: pahihu/gpcp-JVM
+          ref: 715a6cca39b6f7738108172a09eb84bfd7c70e42
+          path: gpcp-JVM
+          persist-credentials: false
+      - run: python3 Tests/JVM/test_build_jvm.py
+      - run: python3 build-jvm.py --gpcp gpcp-JVM --output "${RUNNER_TEMP}/waf-jvm"
+      - name: Compile shared framework and test headless HTTP
+        run: python3 build-jvm.py --gpcp gpcp-JVM --stage shared --output "${RUNNER_TEMP}/waf-jvm-shared"

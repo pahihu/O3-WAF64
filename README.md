@@ -32,6 +32,24 @@ the two native library interfaces are symbol-only); its compiled Code/Sym
 files must not be mixed with the other target. ODC source files are the
 authoritative compiler inputs; CP mirrors are for review.
 
+## Headless JVM target
+
+The fourth overlay, `O3bbJVM`, uses GPCP's JVM backend and the original
+framework modules without a native BlackBox installation. `BlackBoxJVM`
+is reserved for reusable headless compatibility services.
+
+Build and run the original movie application using the commands in
+[Tests/JVM/README.md](Tests/JVM/README.md). The shared build tests the
+original configuration and startup, authentication, and movie CRUD over
+loopback HTTP. It restarts the JVM to check the on-disk object store.
+The [headless BlackBox command interpreter](Tests/JVM/README.md#blackbox-command-interpreter)
+supports parameterized commands and command lists through Dialog.Call,
+configuration files and a console launcher.
+The [optional JDBC configuration](Tests/JVM/README.md#use-a-sql-database)
+uses the original SQL object store with MySQL, MariaDB,
+[PostgreSQL](Tests/JVM/README.md#use-postgresql-with-pgjdbc), or an
+[embedded H2 database](Tests/JVM/README.md#use-an-embedded-h2-database).
+
 ## Installation
 
 Use separate BBCP native installations, one per OS, built from the bbcp
@@ -220,11 +238,13 @@ socket, clock, file timestamp, sleep and ODBC interfaces are in O3bbMacOS;
 the same application data, web framework and database adapter are shared
 with the x64 ports. The native compiler required two improvements:
 read-only covariant IN ARRAY OF ANYPTR arguments, and larger local
-frames. The accompanying bbcp-arm64-waf-compiler-limits.patch applies
-to the BBCP repository (not to this WAF directory). Apply it using
-git am and rebuild the native ARM64 compiler/application before doing a
-source rebuild. The demo's original shared Pivots and ODBC modules are
-unchanged; no reduced buffer workaround is needed.
+frames. Both improvements are integrated in the current BBCP 64bit
+branch. For an older BBCP revision without those fixes, apply the
+accompanying bbcp-arm64-waf-compiler-limits.patch to the BBCP repository
+(not this WAF directory) and rebuild the native ARM64 compiler/application
+before doing a source rebuild. Do not reapply the patch to an updated BBCP.
+The demo's original shared Pivots and ODBC modules are unchanged; no reduced
+buffer workaround is needed.
 
 After installation, run the web app from the writable workspace printed
 by install.py, not from the application bundle:
@@ -244,9 +264,16 @@ from the extracted WAF archive (with APP and WORKSPACE as above):
     python3 build-macos.py "$WORKSPACE" "$APP/Contents/MacOS/bbcp-command.macho"
 
 This exports the installed ODC source text in dependency order, compiles
-it natively and cleans up the temporary CP files. Existing CP files are
-not overwritten. For GUI rebuilding, compile the modules in
-O3bb/CompileList.odc order using DevCompiler, then App/CompileList.odc.
+it natively using the BBCP command launcher's `compile` subcommand,
+and cleans up the temporary CP files. Existing CP files are not
+overwritten. The older test-harness-only `compile-compat` spelling is
+not accepted by the current native launcher. The same `compile`
+subcommand is used for the HTTP test witness.
+
+Run `python3 Tests/test-macos-build.py` to check the build command,
+source ordering and temporary-file handling without an Apple Silicon runtime.
+For GUI rebuilding, compile the modules in O3bb/CompileList.odc order using
+DevCompiler, then App/CompileList.odc.
 The macOS version of O3bbDev uses DevCompiler rather than DevCompiler64.
 Native DevProfiler is not available on ARM64; its WAF profiling setting
 reports elapsed request time rather than a per-procedure profile.
