@@ -113,7 +113,7 @@ BEGIN
   ASSERT(seconds >= 0,20);
   deadline := O3hostUtil.clock.Ticks() + LONG(seconds) * 1000;
   WHILE (BWs.action # NIL) & ((seconds = 0) OR (O3hostUtil.clock.Ticks() < deadline)) DO
-    BWs.Cycle;
+    O3bbStartup.Cycle;
     JL.Thread.sleep(BWs.action.cycle)
   END;
   Stop;
@@ -150,6 +150,46 @@ END Run;
         source = checked(source, "sr.Read(0,obj); sr.Clear;\n\t", "obj := NIL; sr.Read(0,obj); sr.Clear;\n\t", module)
         source = checked(source, "THEN sr.Read(0,obj); sr.Clear; RETURN", "THEN obj := NIL; sr.Read(0,obj); sr.Clear; RETURN", module)
     if module == "O3baseWebHttp":
+        source = checked(source, 'head : BOOLEAN;\t\t(* Header completly read in? *)',
+                         'head, bodyless : BOOLEAN;\n\t\tstrict*, headResponse*, badFraming-: BOOLEAN;', module)
+        source = checked(source, 'r.msg := NIL; Types.SpSet(r.sp,""); r.head := FALSE; r.wr := NIL\n',
+                         'r.msg := NIL; Types.SpSet(r.sp,""); r.head := FALSE; r.wr := NIL;\n'
+                         '\t\tr.badFraming := FALSE\n', module)
+        source = checked(source, 'PROCEDURE (VAR r : Reader) Read* () : HttpMsg,NEW;',
+                         'PROCEDURE (VAR r : Reader) ReadFrom*(eof: BOOLEAN): HttpMsg,NEW;', module)
+        source = checked(source, 'IF (val = "HTTP") THEN NEW(rs); rs.Clear; rs.StatusLineSet(s); RETURN rs',
+                         'IF (val = "HTTP") THEN\n'
+                         '\t\t\t\tNEW(rs); rs.Clear; rs.StatusLineSet(s);\n'
+                         '\t\t\t\tIF r.strict THEN rs.contentLength := -1 END; RETURN rs', module)
+        source = checked(source, 'IF Log.log.level > 29 THEN Log.Debug(module + ".Reader.Read","begin") END;',
+                         'IF r.badFraming THEN RETURN NIL END;\n'
+                         '\t\tIF Log.log.level > 29 THEN Log.Debug(module + ".Reader.Read","begin") END;', module)
+        source = checked(source, '(* Prepare Body *)\n\t\t\t\t\tIF r.msg.contentLength > 0 THEN',
+                         '''r.bodyless := FALSE;
+                    IF r.strict THEN
+                        IF (r.msg.transferEncoding # "") OR
+                           ((r.msg IS Request) & (r.msg.contentLength < 0)) THEN
+                            r.badFraming := TRUE; RETURN NIL
+                        END;
+                        IF r.msg IS Response THEN
+                            r.bodyless := r.headResponse OR (r.msg(Response).statusCode < 200) OR
+                                (r.msg(Response).statusCode = sNoContent) OR
+                                (r.msg(Response).statusCode = sResetContent) OR
+                                (r.msg(Response).statusCode = sNotModified);
+                            IF r.bodyless & (r.msg.contentLength < 0) THEN r.msg.contentLength := 0 END
+                        END
+                    END;
+                    IF ~r.bodyless & ((r.msg.contentLength > 0) OR
+                       r.strict & (r.msg.contentLength < 0)) THEN''', module)
+        source = checked(source, 'IF r.msg.contentLength > 0 THEN\n\t\t\t\t\tlen := r.msg.body.Len();',
+                         'IF ~r.bodyless & (r.msg.body # NIL) THEN\n\t\t\t\t\tlen := r.msg.body.Len();', module)
+        source = checked(source, 'IF (r.msg.contentLength = 0) OR (r.msg.contentLength = r.msg.body.Len()) THEN',
+                         'IF (r.msg.contentLength < 0) & eof & (r.msg.body # NIL) THEN r.msg.contentLength := r.msg.body.Len() END;\n'
+                         '\t\t\t\tIF r.bodyless OR (r.msg.contentLength = 0) OR\n'
+                         '\t\t\t\t   (r.msg.body # NIL) & (r.msg.contentLength = r.msg.body.Len()) THEN', module)
+        source = checked(source, 'END Read;\n\n\n\nPROCEDURE (t : Test) Run',
+                         'END ReadFrom;\n\nPROCEDURE (VAR r : Reader) Read*(): HttpMsg,NEW;\n'
+                         'BEGIN RETURN r.ReadFrom(FALSE) END Read;\n\nPROCEDURE (t : Test) Run', module)
         source = checked(source, "WrLatin1(wr,22X + p.value + 22X)", 'WrLatin1(wr,!"\\u0022"); WrLatin1(wr,p.value); WrLatin1(wr,!"\\u0022")', module)
         source = checked(source, "(* using an shorter alias *)\n\t\t\tLOOP", "(* using an shorter alias *)\n\t\t\tres := Scanners.paNoMatch; end := -1;\n\t\t\tLOOP", module)
         source = checked(source, "ASSERT(rd # NIL,20);\n\t\tREPEAT\n\t\t\ti := 0; rd.Char(ch);", "ASSERT(rd # NIL,20); val := NIL;\n\t\tREPEAT\n\t\t\ti := 0; rd.Char(ch);", module)
@@ -312,6 +352,178 @@ END ValToSqlFor;""", module)
             raise ValueError(module + ": compatibility source changed")
         source = source.replace(old, "arr := NIL; " + old)
         source = checked(source, "THEN sr.Read(0,obj); sr.Clear; RETURN obj END", "THEN obj := NIL; sr.Read(0,obj); sr.Clear; RETURN obj END", module)
+    if module == "O3stdWebDispatcher":
+        source = checked(source, 'IMPORT\n', 'IMPORT\n\tStrings := O3baseStrings, O3baseFiles,\n', module)
+        source = checked(source, '\t\tserver : Server;\t\t\t\t(* The associated Server *)', '\t\tserver : Server;\n\t\texpiredNext: SessionNode;', module)
+        source = checked(source, 'tr : Trees.Tree;', 'expired: SessionNode;', module)
+        source = checked(source, 'c, s : SWu.Connection; (* Client / Server Connection *)',
+                         'c, s : SWu.Connection; (* Client / Server Connection *)\n'
+                         '\t\tclosing, head, waiting: BOOLEAN;\n\t\tactive, deadline: LONGINT;', module)
+        source = checked(source, 'ipAddr : ARRAY 32 OF CHAR;', 'ipAddr : ARRAY 256 OF CHAR;', module)
+        source = checked(source, 'sessionTimeout* : INTEGER;',
+                         'connectionTimeout*, upstreamTimeout*: INTEGER; (* cycles *)\n\t\tsessionTimeout* : INTEGER;', module)
+        source = checked(source, '''\tVAR ok : BOOLEAN;
+\tBEGIN
+\t\tWITH n : SessionNode DO IF v.cycle > n.cycle THEN ok := v.tr.Remove(n) END; END;
+\tEND Do;''', '''BEGIN
+    WITH n: SessionNode DO
+        IF v.cycle > n.cycle THEN n.expiredNext := v.expired; v.expired := n END
+    END
+END Do;''', module)
+        source = checked(source, 'ASSERT(port > 0,21);\n\t\tNEW(s);',
+                         'ASSERT((port > 0) & (port <= 65535) & (LEN(ipAddr$) < 256),21);\n\t\tNEW(s);', module)
+        source = checked(source, 'PROCEDURE (d : Dispatcher) Close*,NEW;',
+                         '''PROCEDURE Disconnect(c: Connection);
+BEGIN
+    IF c.s.stream # NIL THEN c.s.stream.Close; c.s.stream := NIL END;
+    c.c.stream.Close;
+    c.Remove
+END Disconnect;
+
+PROCEDURE (d : Dispatcher) Close*,NEW;''', module)
+        start = source.index('\t\tIF d.listener # NIL THEN d.listener.Close END;')
+        end = source.index('PROCEDURE New* (IN bindAddr', start)
+        source = source[:start] + '''    IF d.listener # NIL THEN d.listener.Close; d.listener := NIL END;
+    WHILE (d.connections # NIL) & (d.connections.head # NIL) DO
+        Disconnect(d.connections.head(Connection))
+    END;
+    d.sessions := NIL; d.servers := NIL;
+    d.res := resClosed
+END Close;
+
+PROCEDURE Backend(d: Dispatcher; con: Connection): Server;
+    VAR adr: ARRAY 256 OF CHAR; p: INTEGER; session: SessionNode;
+        found: Trees.Node; candidate: Lists.Node; added: BOOLEAN;
+BEGIN
+    IF d.servers.head = NIL THEN RETURN NIL END;
+    con.c.stream.RemoteAdr(adr);
+    p := LEN(adr$)-1;
+    WHILE (p >= 0) & (adr[p] # ":") DO DEC(p) END;
+    IF p >= 0 THEN adr[p] := 0X END;
+    NEW(session); session.val := adr$;
+    found := d.sessions.Find(session);
+    IF found = NIL THEN
+        candidate := d.servers.head; session.server := candidate(Server);
+        WHILE candidate # NIL DO
+            IF candidate(Server).sessions < session.server.sessions THEN session.server := candidate(Server) END;
+            candidate := candidate.next
+        END;
+        added := d.sessions.Add(session); ASSERT(added,100);
+        INC(session.server.sessions)
+    ELSE session := found(SessionNode)
+    END;
+    session.cycle := d.cycle;
+    RETURN session.server
+END Backend;
+
+PROCEDURE Reply(con: Connection; response: Wh.Response);
+BEGIN
+    IF ~con.head & (response.contentLength = 0) &
+       (response.statusCode # Wh.sNoContent) & (response.statusCode # Wh.sNotModified) THEN
+        (* The shared writer omits zero Content-Length. Delimit by close. *)
+        con.closing := TRUE
+    END;
+    IF con.closing THEN response.connection := "close" ELSE response.connection := "" END;
+    con.c.Write(response)
+END Reply;
+
+PROCEDURE Fail(d: Dispatcher; con: Connection; status: INTEGER; IN reason: ARRAY OF CHAR);
+    VAR response: Wh.Response;
+BEGIN
+    IF con.s.stream # NIL THEN con.s.stream.Close; con.s.stream := NIL END;
+    con.waiting := FALSE; con.closing := TRUE;
+    response := Wh.ResponseError(status,"",reason,d.name);
+    IF con.head THEN response.body := NIL END;
+    Reply(con,response)
+END Fail;
+
+PROCEDURE StartRequest(d: Dispatcher; con: Connection; request: Wh.Request);
+    VAR target: Server; connection: ARRAY 256 OF CHAR;
+BEGIN
+    con.head := request.method = "HEAD";
+    connection := request.connection$; Strings.Lower(connection);
+    con.closing := (request.httpVersion # "HTTP/1.1") OR (connection = "close");
+    target := Backend(d,con);
+    IF target = NIL THEN
+        Fail(d,con,Wh.sServiceUnavailable,"No backend is configured."); RETURN
+    END;
+    con.s.stream := HNet.factory.StreamNew(target.ipAddr,target.port);
+    IF con.s.stream = NIL THEN
+        Fail(d,con,Wh.sBadGateway,"Could not connect to the backend."); RETURN
+    END;
+    con.s.Clear; con.s.InputMode(con.head);
+    request.connection := "close";
+    con.s.Write(request);
+    con.waiting := TRUE;
+    con.deadline := d.cycle + MAX(1,d.upstreamTimeout)
+END StartRequest;
+
+PROCEDURE Drive(d: Dispatcher; con: Connection);
+    VAR msg: Wh.HttpMsg; send,receive,empty: BOOLEAN;
+BEGIN
+    msg := con.c.Pump(~con.waiting & ~con.closing,send,receive,empty);
+    IF send OR receive THEN con.active := d.cycle END;
+    IF ~con.c.stream.IsConnected() OR (con.closing & ~con.waiting & empty) THEN
+        Disconnect(con); RETURN
+    END;
+    IF ~con.closing & con.c.BadFraming() THEN
+        Fail(d,con,Wh.sNotImplemented,"Unsupported request framing.")
+    ELSIF msg IS Wh.Request THEN StartRequest(d,con,msg(Wh.Request))
+    ELSIF msg # NIL THEN Fail(d,con,Wh.sBadRequest,"Expected an HTTP request.")
+    END;
+    IF con.waiting THEN
+        msg := con.s.Cycle(send,receive,empty);
+        IF send OR receive THEN con.deadline := d.cycle + MAX(1,d.upstreamTimeout) END;
+        IF (msg IS Wh.Response) & (msg(Wh.Response).statusCode >= 200) THEN
+            con.waiting := FALSE; con.active := d.cycle;
+            con.s.stream.Close; con.s.stream := NIL;
+            Reply(con,msg(Wh.Response))
+        ELSIF con.s.BadFraming() OR ((msg # NIL) & ~(msg IS Wh.Response)) OR
+              ((msg IS Wh.Response) & (msg(Wh.Response).statusCode = Wh.sSwitchingProtocols)) THEN
+            Fail(d,con,Wh.sBadGateway,"Unsupported backend response.")
+        ELSIF ~con.s.stream.IsConnected() THEN
+            Fail(d,con,Wh.sBadGateway,"Backend closed before the response completed.")
+        ELSIF d.cycle >= con.deadline THEN
+            Fail(d,con,Wh.sGateWayTimeout,"Backend response timed out.")
+        END
+    ELSIF ~con.closing & (d.cycle - con.active >= MAX(1,d.connectionTimeout)) THEN
+        Disconnect(con)
+    END;
+RESCUE (x)
+    (* A parse or transport failure affects this connection only. *)
+    IF con.list # NIL THEN Disconnect(con) END
+END Drive;
+
+PROCEDURE (d: Dispatcher) Cycle*(),NEW;
+    VAR stream: HNet.Stream; con: Connection; n: Lists.Node;
+        visitor: SessionVisitor; session,next: SessionNode;
+BEGIN
+    IF d.res = resClosed THEN RETURN END;
+    INC(d.cycle);
+    stream := d.listener.Accept();
+    WHILE stream # NIL DO
+        NEW(con); NEW(con.c); NEW(con.s);
+        con.c.stream := stream; con.c.Clear; con.c.InputMode(FALSE);
+        con.active := d.cycle; d.connections.AddTail(con);
+        stream := d.listener.Accept()
+    END;
+    n := d.connections.head;
+    WHILE n # NIL DO con := n(Connection); n := n.next; Drive(d,con) END;
+    IF d.cycle MOD 113 = 0 THEN
+        NEW(visitor); visitor.cycle := d.cycle - d.sessionTimeout;
+        d.sessions.Do(visitor);
+        session := visitor.expired;
+        WHILE session # NIL DO
+            next := session.expiredNext;
+            IF d.sessions.Remove(session) THEN DEC(session.server.sessions) END;
+            session := next
+        END
+    END
+END Cycle;
+
+''' + source[end:]
+        source = checked(source, 'd.sessionTimeout := 12000;',
+                         'd.connectionTimeout := 6000; d.upstreamTimeout := 600;\n\t\t\td.sessionTimeout := 12000;', module)
     if module == "O3stdWebServer":
         old = " + 22X"
         if source.count(old) != 2:
@@ -414,6 +626,35 @@ END ValToSqlFor;""", module)
         # Explicit transitive types prevent a wrong JVM field descriptor
         # for FileInfo.modified (O3baseDates.Stamp).
         source = checked(source, "IMPORT\n", "IMPORT\n\tO3baseDates,\n", module)
+        source = checked(source, '\t\tout : Output;', '\t\tout : Output;\n\t\tbuffered : BOOLEAN;', module)
+        source = checked(source, 'c.out := NIL;\n\tEND Clear;',
+                         'c.out := NIL; c.buffered := FALSE; c.in.rd.strict := FALSE; c.in.rd.headResponse := FALSE;\n'
+                         '\tEND Clear;', module)
+        source = checked(source, 'IF msg.body # NIL THEN NEW(out);',
+                         'IF (msg.body # NIL) & (msg.body.Len() > 0) THEN NEW(out);', module)
+        source = checked(source, "PROCEDURE (c : Connection) Cycle* (OUT send, receive, outEmpty : BOOLEAN) : Wh.HttpMsg,NEW;",
+                         """PROCEDURE (c: Connection) InputMode*(headResponse: BOOLEAN),NEW;
+BEGIN c.in.rd.strict := TRUE; c.in.rd.headResponse := headResponse END InputMode;
+
+PROCEDURE (c: Connection) BadFraming*(): BOOLEAN,NEW;
+BEGIN RETURN c.in.rd.badFraming END BadFraming;
+
+PROCEDURE (c: Connection) Pump*(readMessage: BOOLEAN; OUT send,receive,outEmpty: BOOLEAN): Wh.HttpMsg,NEW;""", module)
+        source = checked(source, "read, written : INTEGER; rd : Riders.ReaderExt;",
+                         "read, written : INTEGER; rd : Riders.ReaderExt; msg: Wh.HttpMsg; eof: BOOLEAN;", module)
+        source = checked(source, 'IF receive THEN RETURN c.in.rd.Read() END;\n\t\tRETURN NIL\n\tEND Cycle;',
+                         """IF receive THEN c.buffered := TRUE END;
+        eof := (c.stream # NIL) & ~c.stream.IsConnected();
+        IF readMessage & (c.buffered OR (eof & c.in.rd.strict)) THEN
+            msg := c.in.rd.ReadFrom(eof);
+            c.buffered := msg # NIL;
+            RETURN msg
+        END;
+        RETURN NIL
+    END Pump;
+
+PROCEDURE (c: Connection) Cycle*(OUT send,receive,outEmpty: BOOLEAN): Wh.HttpMsg,NEW;
+BEGIN RETURN c.Pump(TRUE,send,receive,outEmpty) END Cycle;""", module)
     return source
 
 

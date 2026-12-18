@@ -268,7 +268,7 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
         compiler = prepare_compiler(gpcp, output, env)
         tests.extend(("WebBaseSmoke", "AnyPtrSmoke", "HostUtilSmoke", "HostNetSmoke", "HostFilesSmoke"))
     if stage == "shared":
-        tests.extend(("ServerSmoke", "ReflectSmoke", "AppReflectionSmoke"))
+        tests.extend(("ServerSmoke", "DispatchSmoke", "ReflectSmoke", "AppReflectionSmoke"))
         if jdbc_driver:
             tests.append("JdbcSmoke")
     for test_name in tests:
@@ -276,7 +276,7 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
         source = test.read_text(encoding="utf-8")
         name, deps = header(source)
         modules[name] = (test, source, deps)
-    roots = tests + (["O3bbMovieDemo"] if stage == "shared" else [])
+    roots = tests + (["O3bbMovieDemo", "O3bbDispatcher"] if stage == "shared" else [])
     if stage in ("base", "shared"):
         prefixes = ("O3base",) if stage == "base" else ("O3base", "O3host", "O3std", "O3app", "AppMovies")
         roots = sorted(n for n in modules if n.startswith(prefixes)) + roots
@@ -309,6 +309,10 @@ def compile_stage(modules, output, gpcp, stage, jdbc_driver=None):
         if name == "ServerSmoke":
             from jvm_http_test import run_http
             run_http(cmd, work, env)
+            continue
+        if name == "DispatchSmoke":
+            from jvm_dispatch_test import run_dispatch
+            run_dispatch(cmd, work, env)
             continue
         result = subprocess.run(cmd, cwd=work, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,

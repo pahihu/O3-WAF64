@@ -22,6 +22,7 @@ MODULE O3bbStartup;
 IMPORT HFiles := O3hostFiles, HNet := O3hostNet, HUtil := O3hostUtil,
   Log := O3baseLog, HReflect := O3hostReflect, O3bbHostReflect,
   O3bbHostFiles, O3bbHostNet, O3bbHostUtil, O3bbWebServer, O3bbHostSqlDbJdbc,
+  O3bbWebDispatcher, O3bbWebClient,
   O3stdFiles, O3baseTypes, O3bbMeta, Meta, JL := java_lang;
 CONST copyright* = O3bbHostUtil.copyright; license* = O3bbHostUtil.license;
 VAR initialized-: BOOLEAN;
@@ -73,8 +74,17 @@ BEGIN
   END
 END ConfigStd;
 
+PROCEDURE Cycle*;
+BEGIN
+  O3bbWebServer.Cycle;
+  O3bbWebDispatcher.Cycle;
+  O3bbWebClient.Cycle
+END Cycle;
+
 PROCEDURE Shutdown*;
 BEGIN
+  O3bbWebClient.Stop;
+  O3bbWebDispatcher.ActionStop;
   O3bbWebServer.ActionStop
 END Shutdown;
 

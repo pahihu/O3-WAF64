@@ -140,6 +140,33 @@ at the path you supply.
     export O3_WAF_TEST_JDBC_URL="jdbc:h2:file:$PWD/Builds/waf-h2-test"
     python3 build-jvm.py --stage shared --output Builds/jvm-h2 --jdbc-driver /path/to/h2.jar
 
+## Run the HTTP dispatcher
+
+After a shared build, run the launcher from the repository root with a
+listen port followed by one or more backend host and port pairs.
+
+    java -Djava.awt.headless=true -cp "Builds/jvm/classes:$JROOT/libs" CP.O3bbDispatcher.O3bbDispatcher 8080 127.0.0.1 8000 127.0.0.1 8001
+
+The launcher binds to loopback. Requests can then be made to port 8080.
+The dispatcher assigns new source IPs to the backend with the fewest
+active assignments and keeps that assignment until it expires. It uses
+a separate upstream connection per request and supports downstream
+keep-alive, HEAD, Content-Length, and close-delimited upstream responses.
+It handles plain HTTP and rejects transfer-encoded messages and protocol
+upgrades. Press Ctrl+C to stop.
+
+When embedding the dispatcher, call `O3bbStartup.InitHosts`, start
+`O3bbWebDispatcher.ActionStart`, and add backends with
+`O3bbWebDispatcher.action.d.AddServer`. Drive `O3bbStartup.Cycle` on
+the application thread and finish with `O3bbStartup.Shutdown`. The
+dispatcher uses cycles for its idle, upstream inactivity, and affinity
+timeouts. The default launcher interval is 50 milliseconds.
+
+Applications can send outbound HTTP requests with
+`O3bbWebClient.Send(request, client, timeout)`. The timeout is in
+seconds. The application cycle delivers responses to `Client.Do`
+and failures to `Client.Error`. Shutdown closes outstanding requests.
+
 ## Regression tests
 
 - FoundationSmoke: Base64 and Unicode.
@@ -155,6 +182,10 @@ at the path you supply.
 - ServerSmoke / jvm_http_test.py: real HTTP GET, POST form decoding,
   session reuse, binary static-file delivery, HEAD, sequential keep-alive,
   split request headers, 404, missing Host 400, request logs and shutdown.
+- DispatchSmoke / jvm_dispatch_test.py: real HTTP through the dispatcher
+  and standalone launcher, backend selection and affinity expiry, binary
+  forwarding, HEAD, pipelining, backend failures, and outbound client
+  callbacks for success, timeout, and invalid or incomplete responses.
 
 - ReflectSmoke: inherited exported fields, read-only and hidden fields,
   SET including bit 31, scalar writes, character arrays, nested arrays

@@ -26,6 +26,10 @@ BlackBox installation. Host implementations live in Mod as UTF-8 CP source.
   address defaults to loopback. Errors propagate rather than being silently
   restarted. No GUI browser launch or profiling.
 
+* WebDispatcher and Dispatcher: explicit dispatcher lifecycle and console
+  launcher for routing HTTP to multiple backends.
+* WebClient: outbound HTTP requests with response and failure callbacks on
+  the application cycle.
 * MovieDemo: console launcher for the original AppStartup and AppMovies.
   It runs the standard startup files and drives the server until interrupted
   or the configured run time elapses.
