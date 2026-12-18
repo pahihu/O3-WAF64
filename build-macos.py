@@ -28,7 +28,7 @@ def main():
             with path.open('x',encoding='utf-8') as out:
                 files.append(path)
                 out.write(source+'\n')
-        subprocess.run([str(command),'compile-compat',*(p.name for p in files)],cwd=work,check=True)
+        subprocess.run([str(command),'compile',*(p.name for p in files)],cwd=work,check=True)
     finally:
         for path in files: path.unlink()
 if __name__=='__main__': main()

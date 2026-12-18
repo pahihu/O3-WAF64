@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='waf-http-') as name:
         witness = work/'O3bbHttpCheck.cp'
         if witness.exists(): raise RuntimeError('existing O3bbHttpCheck.cp')
         shutil.copy2(pathlib.Path(__file__).parent/'Mac/O3bbHttpCheck.cp',witness)
-        subprocess.run([str(executable),'compile-compat',witness.name],cwd=work,env=env,check=True)
+        subprocess.run([str(executable),'compile',witness.name],cwd=work,env=env,check=True)
     else:
         for sub in ('App','O3base','O3host','O3std','O3app','O3bb'):
             shutil.copytree(root/sub,work/sub)
